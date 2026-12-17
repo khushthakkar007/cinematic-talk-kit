@@ -1,0 +1,860 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Presenter View</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap">
+<style>
+/* Presenter view: the speaker's own window beside the show. Big, glanceable: what's on, the word that moves it on, what's next, and their notes.
+   It talks to the show window over a BroadcastChannel (same browser profile), so Next/Back here drive the show. */
+:root { --page: #0a0c1d; --panel: #13162e; --line: #262b52; --ink: #f6f3ff; --mist: #c3bfe0; --haze: #8c89b3; --cue: #ffcf8a; --hi: #e9a6d6; --ok: #7be0b8; --warn: #ffb36b; --late: #ff7a8a; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: var(--page); color: var(--ink); font-family: Quicksand, system-ui, sans-serif; font-weight: 600; }
+.wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 47%); grid-template-rows: auto minmax(0, 1fr); gap: 16px; padding: 16px max(16px, 1.6vw); height: 100vh; }
+header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; }
+header h1 { margin: 0; font-size: 18px; letter-spacing: .14em; text-transform: uppercase; color: var(--mist); }
+.link { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--haze); }
+.link i { width: 10px; height: 10px; border-radius: 50%; background: var(--late); box-shadow: 0 0 10px var(--late); }
+.link.on i { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.timer { margin-left: auto; display: flex; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; }
+.timer b { font-size: 34px; font-weight: 700; }
+.timer span { font-size: 14px; color: var(--haze); }
+.timer.warn b { color: var(--warn); } .timer.late b { color: var(--late); }
+main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; min-width: 0; min-height: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px 22px; min-width: 0; }
+.eyebrow { font-size: 13px; letter-spacing: .2em; text-transform: uppercase; color: var(--haze); }
+.top { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 14px; align-items: stretch; }
+.now h2 { margin: 6px 0 0; font-size: clamp(24px, 2.6vw, 36px); line-height: 1.08; }
+.now .meta { margin-top: 6px; font-size: 15px; color: var(--mist); }
+.say { display: grid; gap: 6px; border-color: #5a4426; background: linear-gradient(135deg, #251c12, #1a1428); }
+/* settings: a small gear in the header opens the sound and listening options */
+.gear { font-size: 20px; padding: 8px 12px; border-radius: 12px; line-height: 1; }
+#settings { width: min(560px, 94vw); padding: 0; border-radius: 18px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+#settings::backdrop { background: rgba(4,5,15,.55); }
+.setin { display: grid; gap: 16px; padding: 22px 24px; }
+.setin h2 { margin: 0; font-size: 22px; } .setin .row2 { display: grid; gap: 8px; }
+.setin .tog { display: flex; align-items: center; gap: 10px; font-size: 16px; color: var(--mist); } .setin .tog input { width: 20px; height: 20px; accent-color: var(--ok); }
+.musrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: #0d1024; border: 1px solid var(--line); }
+.musrow span { font-size: 15px; color: var(--mist); } .musrow input { flex: 1; min-width: 120px; accent-color: #9fd8ff; }
+.musrow b { min-width: 44px; font-variant-numeric: tabular-nums; } .musrow button { font-size: 14px; padding: 7px 12px; } .musrow small { font-size: 13px; color: var(--haze); width: 100%; }
+.musrow button.on { background: #4a1f2c; border-color: #ff9aa8; }
+.vc { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 4px; }
+.vcbtn { font-size: 15px; padding: 8px 14px; border-radius: 99px; }
+.vcbtn.on { background: #1f4a3a; border-color: var(--ok); color: #d6ffef; }
+.vcst { font-size: 14px; color: var(--mist); }
+.vcheard { min-height: 1.4em; font-size: 15px; color: var(--haze); line-height: 1.35; }
+.vcheard b { color: var(--ink); font-weight: 600; } .vcheard mark { background: rgba(255,201,143,.25); color: #ffe2b0; border-radius: 4px; padding: 0 3px; }
+.say { align-content: start; } .say .vc { margin-top: 6px; }
+.say q { font-size: clamp(30px, 3.4vw, 54px); font-weight: 700; color: var(--cue); line-height: 1.05; quotes: "“" "”"; }
+.next { display: grid; gap: 4px; }
+.next .n1 { font-size: 24px; font-weight: 700; }
+.next .n1 small { font-size: 15px; color: var(--cue); font-weight: 600; margin-left: 8px; }
+.notes { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; min-height: 0; }
+.notes textarea { width: 100%; height: 100%; min-height: 160px; resize: none; border-radius: 12px; border: 1px solid var(--line); background: #0d1024; color: var(--ink);
+  font: 600 clamp(20px, 2vw, 26px)/1.45 Quicksand, sans-serif; padding: 14px 16px; }
+.notes textarea:focus { outline: 2px solid #8a7fd6; outline-offset: 1px; }
+.notes .saved { font-size: 13px; color: var(--haze); min-height: 1em; }
+.controls { display: flex; gap: 10px; }
+button { font: 700 18px Quicksand, sans-serif; border-radius: 12px; border: 1px solid var(--line); background: #1b1f3d; color: var(--ink); padding: 14px 22px; cursor: pointer; }
+button.primary { flex: 1; background: linear-gradient(135deg, #8a7fd6, #c886c4); border-color: transparent; color: #120f24; }
+button:focus-visible { outline: 2px solid #9fd8ff; outline-offset: 2px; }
+aside { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 10px; min-height: 0; }
+.grid { overflow: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-content: start; padding: 2px 4px 2px 2px; }
+.tile { position: relative; display: grid; gap: 6px; padding: 6px; border-radius: 12px; border: 2px solid transparent; background: #0d1024; color: var(--mist); cursor: pointer; text-align: left; font: inherit; }
+.tile img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; display: block; background: #050817; }
+.tile b { font-size: 15px; font-weight: 700; color: var(--ink); line-height: 1.2; }
+.tile small { font-size: 12px; color: #8c89b3; }
+.tile .tag { position: absolute; left: 12px; top: 12px; font-size: 11px; font-weight: 700; letter-spacing: .16em; padding: 3px 8px; border-radius: 99px; background: rgba(10,10,30,.75); color: var(--ink); display: none; }
+.tile.done { opacity: .38; }
+.tile.cur { border-color: var(--hi); background: #1c1838; } .tile.cur .tag { display: block; background: var(--hi); color: #1a1030; }
+.tile.nxt { border-color: #5a4426; } .tile.nxt .tag { display: block; background: var(--cue); color: #2a1a06; }
+.tile.nxt small, .tile.cur small { color: var(--cue); }
+.tile.has-note::after { content: "✎"; position: absolute; right: 12px; top: 10px; font-size: 13px; color: var(--hi); text-shadow: 0 0 6px #000; }
+.tile:focus-visible { outline: 2px solid #9fd8ff; outline-offset: 2px; }
+.hint { font-size: 13px; color: var(--haze); }
+.waiting { grid-column: 1 / -1; display: none; place-content: center; text-align: center; color: var(--mist); font-size: 20px; gap: 8px; }
+.wrap.off main, .wrap.off aside { opacity: .35; }
+/* modes: Present · System check · Rehearse */
+.modes { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: #0d1024; border: 1px solid var(--line); }
+.modes button { padding: 8px 14px; font-size: 15px; border: 0; background: transparent; color: var(--haze); border-radius: 10px; }
+.modes button.on { background: #262b52; color: var(--ink); }
+.modes button[data-mode="rehearse"].on { background: #4a1f2c; color: #ffd0d6; }
+.checkview, .rec, .feed, .tile .dur { display: none; }
+.wrap[data-mode="check"] main, .wrap[data-mode="check"] aside { display: none; }
+.wrap[data-mode="check"] .checkview { display: grid; }
+.wrap[data-mode="rehearse"] .say { display: none; }
+.wrap[data-mode="rehearse"] .rec { display: grid; }
+.wrap[data-mode="rehearse"] .top { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); }
+.wrap[data-mode="rehearse"] .feed { display: block; }
+.wrap[data-mode="rehearse"] .tile .dur { display: flex; }
+/* system check */
+.checkview { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: min-content; gap: 14px; overflow: auto; align-content: start; min-height: 0; }
+.ckall { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 99px; background: #0d1024; border: 1px solid var(--line); font-size: 15px; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: #4a4f78; flex: none; }
+.dot.ok { background: var(--ok); box-shadow: 0 0 10px var(--ok); } .dot.warn { background: var(--warn); box-shadow: 0 0 10px var(--warn); } .dot.bad { background: var(--late); box-shadow: 0 0 10px var(--late); }
+.ck { display: grid; gap: 12px; align-content: start; }
+.ck h3 { margin: 0; font-size: 20px; } .ckh { display: flex; align-items: center; gap: 10px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+select, input[type=text], input[type=password] { font: 600 16px Quicksand, sans-serif; color: var(--ink); background: #0d1024; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; min-width: 0; flex: 1; }
+.ck button, .rec button { font-size: 16px; padding: 11px 16px; }
+.meter { position: relative; height: 34px; border-radius: 10px; overflow: hidden; background: linear-gradient(90deg, #2a2440 0 36.7%, #17352c 36.7% 83.3%, #45202a 83.3%); border: 1px solid var(--line); }
+.meter i { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, #8a7fd6, var(--ok) 60%, var(--warn) 85%, var(--late)); opacity: .85; }
+.meter b { position: absolute; top: 0; bottom: 0; width: 3px; left: 0; background: #fff; }
+.meter span { position: absolute; bottom: 3px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: rgba(255,255,255,.55); }
+.meter .q { left: 8px; } .meter .g { left: 39%; } .meter .l { right: 8px; }
+.engsw { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.engsw span { font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--haze); margin-right: 4px; }
+.engsw button { font-size: 14px; padding: 7px 12px; border-radius: 99px; }
+.engsw button.on { background: #2b3a66; border-color: #9fd8ff; color: #fff; }
+#elRow { display: none; } .wrap[data-stt^="scribe"] #elRow { display: flex; }
+.boost label { font-size: 15px; color: var(--mist); } .boost input[type=range] { flex: 1; min-width: 120px; accent-color: #ffc98f; }
+.boost b { min-width: 64px; font-variant-numeric: tabular-nums; color: #ffe2b0; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; font-size: 15px; color: var(--mist); }
+.kv b { color: var(--ink); font-weight: 700; overflow-wrap: anywhere; }
+.out { min-height: 54px; padding: 12px 14px; border-radius: 12px; background: #0d1024; border: 1px solid var(--line); font-size: 18px; line-height: 1.4; color: var(--ink); max-height: 180px; overflow: auto; }
+.out small { display: block; font-size: 13px; color: var(--haze); margin-top: 4px; }
+/* rehearsal */
+.rec { gap: 10px; border-color: #5a2633; background: linear-gradient(135deg, #2a121b, #1a1428); }
+.rech { display: flex; align-items: center; gap: 10px; }
+.recdot { width: 14px; height: 14px; border-radius: 50%; background: #4a4f78; }
+.recdot.on { background: #ff4d63; box-shadow: 0 0 12px #ff4d63; animation: blink 1.2s steps(1) infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+.recrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-variant-numeric: tabular-nums; }
+.recrow b { font-size: clamp(26px, 2.8vw, 40px); font-weight: 700; } .recrow small { font-size: 14px; color: var(--mist); margin-right: 14px; }
+.bar { position: relative; height: 12px; border-radius: 99px; background: #0d1024; overflow: hidden; }
+.bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, var(--ok), var(--warn)); }
+.bar i.over { background: linear-gradient(90deg, var(--warn), var(--late)); }
+.bar .mark { position: absolute; top: 0; bottom: 0; left: 80%; width: 2px; background: #fff; }
+.rec .controls input { flex: 1; }
+.feed { max-height: 150px; overflow: auto; padding: 10px 12px; border-radius: 12px; background: #0d1024; border: 1px solid var(--line); font-size: 15px; line-height: 1.45; color: var(--mist); }
+.feed p { margin: 0 0 6px; } .feed em { font-style: normal; color: var(--haze); font-size: 12px; margin-right: 6px; } .feed .chg { color: var(--cue); font-weight: 700; }
+.tile .dur { position: absolute; right: 12px; bottom: 54px; gap: 6px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tile .dur span { padding: 3px 8px; border-radius: 99px; background: rgba(10,10,30,.8); color: var(--ink); }
+.tile .dur span:empty { display: none; } .tile .dur .was { color: var(--haze); }
+dialog { width: min(1000px, 94vw); max-height: 90vh; padding: 0; border-radius: 18px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+dialog::backdrop { background: rgba(4,5,15,.7); }
+.sumin { display: grid; gap: 14px; padding: 22px 26px; }
+.sumin h2 { margin: 0; font-size: 26px; }
+.tbl { overflow: auto; max-height: 56vh; border: 1px solid var(--line); border-radius: 12px; }
+.tbl table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.tbl th, .tbl td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.tbl th:first-child, .tbl td:first-child { text-align: left; white-space: normal; }
+.tbl thead th { position: sticky; top: 0; background: #1b1f3d; }
+.tbl td.long { color: var(--warn); } .tbl tr.tot td { font-weight: 700; color: var(--ink); }
+.big { font-size: 20px; } .over { color: var(--late); } .under { color: var(--ok); }
+@media (max-width: 900px) { .checkview { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .wrap { grid-template-columns: minmax(0, 1fr); height: auto; } .top { grid-template-columns: minmax(0, 1fr); } .grid { max-height: 60vh; } }
+</style>
+</head>
+<body>
+<div class="wrap off" id="wrap">
+  <header>
+    <h1>Presenter view</h1>
+    <span class="link" id="link"><i></i><span id="linkText">Waiting for the show window…</span></span>
+    <nav class="modes" aria-label="Mode"><button type="button" data-mode="present" class="on">Present</button><button type="button" data-mode="check">System check</button><button type="button" data-mode="rehearse">Rehearse</button></nav>
+    <button type="button" class="gear" id="gearBtn" title="Settings: music, listening, shortcuts" aria-label="Settings">⚙</button>
+    <div class="timer" id="timer"><b id="elapsed">0:00</b><span>of <span id="tgt">16:00</span> · <span id="clock"></span></span></div>
+  </header>
+  <main>
+    <div class="top">
+      <section class="card now">
+        <div class="eyebrow" id="nowEyebrow">Ready</div>
+        <h2 id="nowName">Press Next to start the show</h2>
+        <div class="meta" id="nowMeta">Step 0 of 0</div>
+      </section>
+      <section class="card say">
+        <div class="eyebrow">Say this to move on</div>
+        <q id="cue">let's begin</q>
+        <div class="hint" id="next1"></div>
+        <div class="vc"><button type="button" id="vcBtn" class="vcbtn">🎤 Listen for cue words</button><span class="vcst" id="vcSt">Off: slides move only when you click or use the clicker</span></div>
+        <div class="vcheard" id="vcHeard" aria-live="polite"></div>
+      </section>
+      <section class="card rec" id="rec">
+        <div class="rech"><span class="recdot" id="recDot"></span><span class="eyebrow" id="recState">Rehearsal · not recording</span></div>
+        <div class="recrow"><b id="recSlide">0:00</b><small>on this slide</small><b id="recWpm">–</b><small>words a minute</small></div>
+        <div class="bar" title="White line = the target time"><i id="recBar"></i><span class="mark"></span></div>
+        <div class="controls"><input type="text" id="recLabel" placeholder="Run name, e.g. Run 1" aria-label="Run name"><button type="button" class="primary" id="recBtn">● Start rehearsal</button></div>
+        <div class="engsw" role="radiogroup" aria-label="Speech to text"><span>Speech to text</span><button type="button" data-eng="whisper">Whisper · this computer</button><button type="button" data-eng="scribe_v3">ElevenLabs v3</button><button type="button" data-eng="scribe_v2">ElevenLabs v2</button></div>
+        <div class="hint" id="recHint">Talk the way you normally would and change slides yourself (clicker, Space or Next). Every change and every word gets logged.</div>
+      </section>
+    </div>
+    <section class="card notes">
+      <label class="eyebrow" for="note">Your notes for this step</label>
+      <textarea id="note" placeholder="Type your talking points for this step. They save automatically."></textarea>
+      <div class="saved" id="saved"></div>
+    </section>
+    <div class="controls">
+      <button type="button" id="back">← Back</button>
+      <button type="button" class="primary" id="nextBtn">Next →</button>
+    </div>
+  </main>
+  <aside class="card" id="side">
+    <div class="eyebrow">Slides</div>
+    <div class="feed" id="feed" aria-live="polite"><p><em>Live transcript</em>Starts when you press Start rehearsal.</p></div>
+    <div class="grid" id="list"></div>
+  </aside>
+  <section class="checkview" id="check" aria-label="System check">
+    <div class="ckall"><span class="pill"><i class="dot" id="pMic"></i>Microphone</span><span class="pill"><i class="dot" id="pStt"></i>Speech to text</span>
+      <span class="pill"><i class="dot" id="pAi"></i>Claude</span><span class="pill"><i class="dot" id="pShow"></i>Show window</span>
+      <span class="hint" id="ckSum">Checking…</span><button type="button" id="ckAgain" style="margin-left:auto">Run the checks again</button></div>
+    <div class="card ck">
+      <div class="ckh"><i class="dot" id="dMic"></i><h3>1 · Microphone</h3></div>
+      <div class="row"><select id="micSel" aria-label="Microphone"></select><button type="button" id="micRefresh">Refresh list</button></div>
+      <div class="meter" aria-hidden="true"><i id="lvl"></i><b id="pk"></b><span class="q">too quiet</span><span class="g">good</span><span class="l">too loud</span></div>
+      <div class="hint" id="lvlTxt">Talk at presenting volume: the bar should sit in the green, with peaks short of the red.</div>
+      <div class="row boost"><label for="boost">Boost</label><input type="range" id="boost" min="0" max="30" step="1" value="0"><b id="boostVal">+0 dB</b>
+        <button type="button" id="boostAuto">Auto-set (talk for 5 s)</button></div>
+      <div class="row"><button type="button" id="micPlay">Record 5 s, then play it back</button><span class="hint" id="playTxt"></span></div>
+    </div>
+    <div class="card ck">
+      <div class="ckh"><i class="dot" id="dStt"></i><h3>2 · Speech to text</h3></div>
+      <div class="row"><select id="sttEng" aria-label="Speech-to-text engine">
+        <option value="whisper">Whisper on this computer (free · works offline · uses the NVIDIA GPU if there is one)</option>
+        <option value="scribe_v3">ElevenLabs Scribe v3 (cloud · most accurate)</option>
+        <option value="scribe_v2">ElevenLabs Scribe v2 (cloud)</option></select></div>
+      <div class="row" id="elRow"><input type="password" id="elKey" placeholder="Paste your ElevenLabs API key" aria-label="ElevenLabs API key" autocomplete="off"><button type="button" id="elSave">Save key</button></div>
+      <div class="kv" id="sttKv"><span>Status</span><b>Checking…</b></div>
+      <div class="row"><button type="button" id="sttTest">Say a sentence (5 s)</button><button type="button" id="sttLive">Listen live</button></div>
+      <div class="out" id="sttOut">What Whisper hears appears here.</div>
+    </div>
+    <div class="card ck">
+      <div class="ckh"><i class="dot" id="dAi"></i><h3>3 · Claude (the smart cue judge)</h3></div>
+      <div class="kv" id="aiKv"><span>Key</span><b>Checking…</b></div>
+      <div class="row"><input type="password" id="aiKey" placeholder="Paste an Anthropic API key to change it" aria-label="Anthropic API key" autocomplete="off"><button type="button" id="aiSave">Save key</button></div>
+      <div class="row"><button type="button" id="aiPing">Ping Claude</button><span class="hint">The key stays in this browser on this laptop.</span></div>
+    </div>
+    <div class="card ck">
+      <div class="ckh"><i class="dot" id="dShow"></i><h3>4 · Show window and logging</h3></div>
+      <div class="kv" id="showKv"><span>Show</span><b>Checking…</b></div>
+    </div>
+  </section>
+</div>
+<dialog id="settings"><div class="setin"><h2>Settings</h2>
+  <div class="row2"><div class="eyebrow">Background music</div>
+    <div class="musrow"><span>🎵</span><input type="range" id="musVol" min="0" max="50" step="1" value="10" aria-label="Music volume"><b id="musVal">10%</b>
+      <button type="button" id="musMute">Mute</button><small id="musSt">Starts when the talk does</small></div></div>
+  <div class="row2"><div class="eyebrow">Cue words</div>
+    <label class="tog"><input type="checkbox" id="vcClaude" checked> Let Claude move on when you've clearly made the point in your own words (needs the key from System check)</label></div>
+  <div class="row2"><div class="eyebrow">Shortcuts</div><p class="hint" style="margin:0">Space or → next · ← back (while you're not typing) · click any slide on the right to jump to it. Mic, speech to text and the Claude key are in System check.</p></div>
+  <div class="controls"><button type="button" class="primary" id="setClose">Done</button></div></div></dialog>
+<dialog id="sum"><div class="sumin"><h2 id="sumTitle">Rehearsal</h2><div id="sumBody"></div>
+  <div class="controls"><button type="button" id="sumRuns">Compare all runs</button><button type="button" class="primary" id="sumClose">Close</button></div></div></dialog>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const bus = new BroadcastChannel("talk-show");
+let steps = [], cur = -1, begun = false, lastSeen = 0, startAt = null;
+// commands go through the local server (the show polls it); if the server can't relay, they go over the BroadcastChannel
+let relay = true;
+const send = (m) => {
+  if (m.type !== "cmd") return bus.postMessage(m);
+  fetch("/cmd", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) })
+    .then(r => { if (!r.ok) throw 0; }).catch(() => bus.postMessage({ ...m, via: "bus" }));
+};
+
+// ---- notes: saved to show/notes.json through the local server, with a browser copy as backup ----
+let notes = {};
+try { notes = JSON.parse(localStorage.getItem("talk-notes") || "{}"); } catch (e) {}
+fetch("/notes").then(r => r.ok ? r.json() : {}).then(n => { notes = { ...notes, ...n }; render(); }).catch(() => {});
+let saveT = null;
+function saveNotes() {
+  try { localStorage.setItem("talk-notes", JSON.stringify(notes)); } catch (e) {}
+  fetch("/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(notes) })
+    .then(r => { $("saved").textContent = r.ok ? "Saved to talk/notes.json" : "Saved in this browser (server didn't save)"; })
+    .catch(() => { $("saved").textContent = "Saved in this browser (server not reachable)"; });
+}
+const cueText = (c) => String(c || "").split("|").map(x => x.trim()).filter(Boolean).join("  ·  ");   // several phrases: any one moves on
+const keyOf = (i) => steps[i] ? steps[i].name : "start";
+$("note").addEventListener("input", () => { notes[keyOf(cur)] = $("note").value; $("saved").textContent = "Saving…";
+  clearTimeout(saveT); saveT = setTimeout(() => { saveNotes(); renderList(); }, 600); });
+
+// ---- the show tells us where it is ----
+let showGpu = "";
+function onState(m) { if (!m || m.type !== "state") return; if (m.gpu) showGpu = m.gpu;
+  if (m.target) { TARGET = m.target; const t = document.getElementById("tgt"); if (t) t.textContent = mmss(TARGET); }
+  if (m.speaker) SPEAKER = m.speaker; if (m.title) { TOPIC = m.title; document.title = "Presenter · " + m.title; }
+  lastSeen = Date.now(); steps = m.steps || steps; const was = cur; cur = m.cur; begun = m.begun;
+  if (cur >= 1 && startAt === null) startAt = Date.now();   // the clock starts when the talk does, not during the pre-show loop
+  showSpeaking = !!m.speaking;
+  if (m.music) { musOn = m.music.on; if (performance.now() - musTouched > 1500) { $("musVol").value = Math.round(m.music.vol * 100); $("musVal").textContent = $("musVol").value + "%"; }
+    $("musMute").textContent = musOn ? "Mute" : "Unmute"; $("musMute").classList.toggle("on", !musOn);
+    $("musSt").textContent = !musOn ? "Muted" : m.music.held ? "Paused while a video or character is playing (resumes where it left off)" : m.music.playing ? "Playing, looping under the talk" : "Starts when the talk does"; }
+  if (was !== cur) { slideChanged(was, cur); vcSlideChanged(); render(); } else renderLink(); }
+bus.onmessage = (e) => { const m = e.data || {}; if (m.type === "reh") rehCommand(m); else onState(m); };
+// the show also posts its state to the server; poll it so the link works even when the BroadcastChannel can't reach
+setInterval(() => fetch("/state").then(r => r.ok ? r.json() : null).then(m => { if (m && m.at && Date.now() - m.at < 8000) onState(m); }).catch(() => {}), 400);
+send({ type: "hello" });
+setInterval(() => { if (Date.now() - lastSeen > 4000) send({ type: "hello" }); renderLink(); tick(); }, 1000);
+
+function renderLink() { const on = Date.now() - lastSeen < 6000;
+  $("link").classList.toggle("on", on); $("wrap").classList.toggle("off", !on);
+  $("linkText").textContent = on ? "Connected to the show" : "Waiting for the show window… (open it from the start file)"; }
+function render() {
+  renderLink();
+  const s = steps[cur], n = steps[cur + 1], n2 = steps[cur + 2];
+  $("nowEyebrow").textContent = s ? `Act ${s.act} · step ${cur + 1} of ${steps.length}` : "Ready";
+  $("nowName").textContent = s ? s.name : "Press Next to start the show";
+  $("nowMeta").textContent = s ? (n ? `Next: ${n.name}` : "Last step") : `${steps.length} steps loaded`;
+  $("cue").textContent = s ? (cueText(s.cue) || "click (no voice cue)") : (steps[0] ? "click to start" : "let's begin");
+  $("next1").textContent = n ? `Brings in: ${n.name}` : "That's the last step";
+  $("note").value = notes[keyOf(cur)] || "";
+  $("saved").textContent = "";
+  renderList();
+}
+// pictures of each slide, made by tools/make-thumbs.cjs (thumbs.json maps step name → picture; falls back to step number)
+let thumbs = {};
+fetch("../talk/thumbs/thumbs.json").then(r => r.ok ? r.json() : {}).then(t => { thumbs = t; renderList(); }).catch(() => {});
+const thumbOf = (s, i) => thumbs[s.name] || `../talk/thumbs/${String(i + 1).padStart(2, "0")}.jpg`;
+let listKey = "";
+function renderList() {
+  const key = steps.map(s => s.name).join("|") + "#" + Object.keys(thumbs).length;
+  if (key !== listKey) {   // build the tiles once; after that only their state changes, so pictures don't reload
+    listKey = key;
+    $("list").innerHTML = steps.map((s, i) => `<button type="button" class="tile" data-i="${i}"><span class="tag"></span>
+      <span class="dur"><span class="was"></span><span class="now"></span></span><img src="${thumbOf(s, i)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"><b>${i + 1}. ${esc(s.name)}</b><small>${s.cue ? `“${esc(cueText(s.cue))}”` : "click"}</small></button>`).join("");
+  }
+  [...$("list").children].forEach((t, i) => { const s = steps[i];
+    t.classList.toggle("done", i < cur); t.classList.toggle("cur", i === cur); t.classList.toggle("nxt", i === cur + 1);
+    t.classList.toggle("has-note", !!(s && notes[s.name]));
+    t.querySelector(".tag").textContent = i === cur ? "NOW" : i === cur + 1 ? "NEXT" : ""; });
+  const c = $("list").querySelector(".cur") || $("list").firstElementChild;
+  if (c) $("list").scrollTo({ top: Math.max(0, c.offsetTop - $("list").offsetTop - 8), behavior: "smooth" });
+}
+$("list").addEventListener("click", (e) => { const b = e.target.closest(".tile[data-i]"); if (b) send({ type: "cmd", action: "goto", i: +b.dataset.i }); });
+$("nextBtn").addEventListener("click", () => send({ type: "cmd", action: "next" }));
+$("back").addEventListener("click", () => send({ type: "cmd", action: "back" }));
+addEventListener("keydown", (e) => {
+  if (e.target.closest("input, textarea, select, dialog")) return;
+  if (["Space", "ArrowRight", "PageDown"].includes(e.code)) { e.preventDefault(); send({ type: "cmd", action: "next" }); }
+  else if (["ArrowLeft", "PageUp"].includes(e.code)) { e.preventDefault(); send({ type: "cmd", action: "back" }); }
+});
+function tick() {
+  const now = new Date(); $("clock").textContent = now.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" });
+  const secs = run.on ? Math.floor(run.seg.now()) : startAt ? Math.floor((Date.now() - startAt) / 1000) : 0;   // a rehearsal times itself from Start
+  $("elapsed").textContent = mmss(secs);
+  $("timer").classList.toggle("warn", secs >= TARGET - 120 && secs < TARGET); $("timer").classList.toggle("late", secs >= TARGET);
+  tickRun();
+}
+const esc = (t) => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// ======================================================================================
+// Modes: Present (the talk) · System check (mic, Whisper, Claude, show) · Rehearse (record and log a run)
+// ======================================================================================
+let TARGET = 16 * 60, SPEAKER = "the speaker", TOPIC = "this talk";   // updated from the show (talk.json: target_minutes, speaker, title)
+const mmss = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+let mode = "present";
+function setMode(m) {
+  mode = m; $("wrap").dataset.mode = m;
+  document.querySelectorAll(".modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+  if (m === "check") runChecks(); else stopLive();
+  if (m === "rehearse") { loadRuns(); ensureMic().catch(() => {}); }
+  if (m === "present" && !run.on && !VC.on) Mic.stop();
+}
+document.querySelectorAll(".modes button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+
+// ---------- the microphone (one stream, shared by the check and the rehearsal) ----------
+const SR = 16000;
+const WORKLET = `class Rec extends AudioWorkletProcessor { constructor() { super(); this.b = new Float32Array(1600); this.n = 0; }
+  process(inp) { const c = inp[0] && inp[0][0]; if (c) for (let k = 0; k < c.length; k++) { this.b[this.n++] = c[k]; if (this.n === this.b.length) { this.port.postMessage(this.b.slice()); this.n = 0; } } return true; } }
+registerProcessor("rec", Rec);`;
+function resample(d, ratio) { const n = Math.floor(d.length * ratio), o = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const x = i / ratio, k = Math.floor(x), f = x - k; o[i] = (d[k] || 0) * (1 - f) + (d[k + 1] ?? d[k] ?? 0) * f; } return o; }
+const Mic = { stream: null, ctx: null, dev: null, label: "", subs: new Set(), level: 0, peak: 0, heard: 0, clip: 0, lost: false, gain: 1, rawPeak: 0,
+  async start(dev) {
+    if (this.stream && this.stream.active && this.dev === dev) return;
+    await this.stop();
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: dev ? { exact: dev } : undefined, channelCount: 1,
+      echoCancellation: false, noiseSuppression: true, autoGainControl: false } });
+    const track = this.stream.getAudioTracks()[0];
+    this.dev = dev; this.label = track ? track.label : "Microphone"; this.lost = false;
+    track && track.addEventListener("ended", () => { this.lost = true; this.level = 0; });
+    this.ctx = new AudioContext({ sampleRate: SR });
+    await this.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })));
+    const node = new AudioWorkletNode(this.ctx, "rec"), ratio = SR / this.ctx.sampleRate;
+    node.port.onmessage = (e) => { const d = ratio === 1 ? e.data : resample(e.data, ratio);
+      // the Boost: amplify, with a soft ceiling so loud moments round off instead of crackling
+      const g = this.gain; let raw = 0;
+      for (let i = 0; i < d.length; i++) { const r = d[i] < 0 ? -d[i] : d[i]; if (r > raw) raw = r;
+        if (g !== 1) { let v = d[i] * g; const a = v < 0 ? -v : v; if (a > 0.9) v = Math.sign(v) * (0.9 + 0.1 * Math.tanh((a - 0.9) / 0.1)); d[i] = v; } }
+      this.rawPeak = raw;
+      let s = 0, pk = 0; for (let i = 0; i < d.length; i++) { const v = d[i]; s += v * v; const a = v < 0 ? -v : v; if (a > pk) pk = a; }
+      this.level = Math.sqrt(s / d.length); this.peak = pk;
+      if (this.level > 0.006) this.heard = performance.now(); if (pk > 0.97) this.clip = performance.now();
+      for (const f of this.subs) f(d); };
+    this.ctx.createMediaStreamSource(this.stream).connect(node);
+  },
+  async stop() { if (this.stream) this.stream.getTracks().forEach(t => t.stop()); if (this.ctx) await this.ctx.close().catch(() => {});
+    this.stream = this.ctx = null; this.level = this.peak = 0; }
+};
+let micId = ""; try { micId = localStorage.getItem("talk-mic") || ""; } catch (e) {}
+// Boost (dB), remembered on this laptop
+function setBoost(db, save) { db = Math.max(0, Math.min(30, Math.round(db))); Mic.gain = Math.pow(10, db / 20);
+  $("boost").value = db; $("boostVal").textContent = `+${db} dB`; if (save) try { localStorage.setItem("talk-boost", String(db)); } catch (e) {} }
+setBoost(14, false);   // every session opens at +14 dB (the DJI Mic 2 runs quiet); adjust from there
+$("boost").addEventListener("input", () => setBoost(+$("boost").value, false));
+$("boostAuto").addEventListener("click", async () => { const b = $("boostAuto"); b.disabled = true;
+  try { await ensureMic(); b.textContent = "Talk now, at presenting volume…";
+    // measure the raw (unboosted) speech: the loud 10% of 100 ms blocks, then aim those at about -16 dBFS
+    const lv = []; const f = () => { lv.push(Mic.rawPeak); }; const iv = setInterval(f, 100);
+    await new Promise(r => setTimeout(r, 5000)); clearInterval(iv);
+    lv.sort((a, b) => a - b); const loud = lv[Math.floor(lv.length * 0.9)] || 0;
+    if (loud < 0.002) { b.textContent = "Heard nothing: check the mic is on"; }
+    else { const db = 20 * Math.log10(0.5 / loud); setBoost(db, false); b.textContent = `Set to +${Math.max(0, Math.min(30, Math.round(db)))} dB. Auto-set again`; } }
+  catch (e) { b.textContent = "Couldn't open the mic"; }
+  b.disabled = false; });
+async function listMics() {
+  try { if (!Mic.stream) { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach(t => t.stop()); } }
+  catch (e) { $("lvlTxt").textContent = "The browser blocked the microphone. Click the icon at the left of the address bar, allow the microphone, then Refresh list."; }
+  const mics = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "audioinput");
+  $("micSel").innerHTML = mics.map(m => `<option value="${esc(m.deviceId)}">${esc(m.label || "Microphone")}</option>`).join("") || `<option value="">Default microphone</option>`;
+  if (micId && mics.some(m => m.deviceId === micId)) $("micSel").value = micId;
+  else { const w = mics.find(m => /dji|wireless|rode|shure|lav/i.test(m.label)); if (w) $("micSel").value = w.deviceId; }
+  micId = $("micSel").value;
+  return mics;
+}
+const ensureMic = () => Mic.start(micId || $("micSel").value || "");
+$("micSel").addEventListener("change", async () => { micId = $("micSel").value; try { localStorage.setItem("talk-mic", micId); } catch (e) {}
+  try { await Mic.start(micId); } catch (e) { $("lvlTxt").textContent = "That microphone couldn't be opened: " + e.message; } });
+$("micRefresh").addEventListener("click", async () => { await listMics(); ensureMic().catch(() => {}); });
+navigator.mediaDevices && navigator.mediaDevices.addEventListener("devicechange", () => { if (mode !== "present") listMics(); });
+
+function recordFor(sec) { return new Promise((res) => { const parts = []; let n = 0;
+  const f = (d) => { parts.push(d.slice()); n += d.length; if (n >= sec * SR) { Mic.subs.delete(f); const a = new Float32Array(n); let o = 0; for (const p of parts) { a.set(p, o); o += p.length; } res(a); } };
+  Mic.subs.add(f); }); }
+function playBack(a) { return new Promise((res) => { const c = new AudioContext(), b = c.createBuffer(1, a.length, SR); b.copyToChannel(a, 0);
+  const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.onended = () => { c.close(); res(); }; s.start(); }); }
+$("micPlay").addEventListener("click", async () => { const b = $("micPlay"); b.disabled = true;
+  try { await ensureMic(); $("playTxt").textContent = "Recording… say something"; const a = await recordFor(5);
+    $("playTxt").textContent = "Playing it back through the speakers…"; await playBack(a); $("playTxt").textContent = "Done. Did it sound clear?"; }
+  catch (e) { $("playTxt").textContent = "Couldn't record: " + e.message; }
+  b.disabled = false; });
+
+// the live level meter (runs while the check or a rehearsal is open)
+let smooth = 0, hold = 0, holdT = 0;
+function meter() {
+  requestAnimationFrame(meter);
+  const db = Mic.level > 0 ? 20 * Math.log10(Mic.level) : -90, pdb = Mic.peak > 0 ? 20 * Math.log10(Mic.peak) : -90;
+  smooth = Math.max(db, smooth - 0.9);
+  const pos = (v) => Math.max(0, Math.min(100, (v + 60) / 60 * 100));
+  if (pdb > hold || performance.now() - holdT > 1500) { hold = pdb; holdT = performance.now(); }
+  if (mode === "check") { $("lvl").style.width = pos(smooth) + "%"; $("pk").style.left = pos(hold) + "%"; }
+}
+requestAnimationFrame(meter);
+let loudest = -90, loudT = 0;   // the loudest the speech got in the last few seconds: what the advice is based on
+setInterval(() => {
+  const db = Mic.level > 0 ? 20 * Math.log10(Mic.level) : -90; const now = performance.now();
+  if (db > loudest || now - loudT > 3000) { loudest = db; loudT = now; }
+  if (mode !== "check") return;
+  let st = "", cls = "";
+  if (!Mic.stream || Mic.lost) { st = Mic.lost ? "The microphone disconnected. Check it's switched on and paired, then Refresh list." : "Microphone not open yet."; cls = "bad"; }
+  else if (now - Mic.clip < 2500) { st = "Too loud: it's clipping. Move the mic further away or turn its gain down."; cls = "warn"; }
+  else if (now - Mic.heard > 4000) { st = `Hearing nothing from "${Mic.label}". Is it switched on and unmuted?`; cls = "bad"; }
+  else if (loudest < -38) { st = "Too quiet. Move the mic closer (a hand's width below the chin) or turn its gain up."; cls = "warn"; }
+  else { st = `Good level from "${Mic.label}".`; cls = "ok"; }
+  $("lvlTxt").textContent = st; setDot("dMic", cls); setDot("pMic", cls); summarise();
+}, 300);
+const setDot = (id, cls) => { $(id).className = "dot " + (cls || ""); };
+
+// ---------- speech to text: the native Whisper server (/health, /transcribe) ----------
+const cleanText = (t) => (t || "").replace(/\[[^\]]*\]|\([^)]*\)|♪+/g, " ").replace(/\s+/g, " ").trim();
+async function health() { try { const r = await fetch("/health", { signal: AbortSignal.timeout(2500) }); return r.ok ? await r.json() : null; } catch (e) { return null; } }
+// which engine turns speech into text: Whisper on the laptop's GPU, or ElevenLabs Scribe in the cloud (through the local server)
+const ENG = { whisper: "Whisper", scribe_v3: "Scribe v3", scribe_v2: "Scribe v2" };
+let sttEng = "whisper", elKey = "";
+try { elKey = localStorage.getItem("elevenlabsKey") || ""; } catch (e) {}   // Whisper is always the default when the page opens
+if (!ENG[sttEng]) sttEng = "whisper";
+$("sttEng").value = sttEng; $("wrap").dataset.stt = sttEng;
+function setEngine(v) { if (!ENG[v]) return; sttEng = v; $("sttEng").value = v; $("wrap").dataset.stt = v;
+  document.querySelectorAll(".engsw button").forEach(b => b.classList.toggle("on", b.dataset.eng === v));
+  if (v !== "whisper" && !elKey && mode === "rehearse") $("recHint").textContent = "No ElevenLabs key saved yet: add it in System check (card 2). Until then Whisper is used.";
+  checkStt(); }
+$("sttEng").addEventListener("change", () => setEngine($("sttEng").value));
+// machines set up without local Whisper (setup chose "cloud only") use ElevenLabs Scribe; Whisper is greyed out there
+let noWhisper = false;
+fetch("/health").then(r => r.ok ? r.json() : null).then(h => { if (!h || h.engine !== "none") return; noWhisper = true;
+  const o = document.querySelector('#sttEng option[value="whisper"]'); if (o) { o.disabled = true; o.textContent = "Whisper (not installed on this computer: run setup again and choose local speech to text)"; }
+  const b = document.querySelector('.engsw button[data-eng="whisper"]'); if (b) b.disabled = true;
+  if (sttEng === "whisper") setEngine("scribe_v3"); }).catch(() => {});
+document.querySelectorAll(".engsw button").forEach(b => b.addEventListener("click", () => setEngine(b.dataset.eng)));
+document.querySelectorAll(".engsw button").forEach(b => b.classList.toggle("on", b.dataset.eng === sttEng));
+$("elSave").addEventListener("click", () => { const k = $("elKey").value.trim(); if (!k) return; elKey = k; $("elKey").value = "";
+  try { localStorage.setItem("elevenlabsKey", k); } catch (e) {} checkStt(); });
+async function whisper(a) {
+  const t = performance.now();
+  const r = await fetch("/transcribe", { method: "POST", body: a.buffer, headers: { "content-type": "application/octet-stream" }, signal: AbortSignal.timeout(20000) });
+  const j = await r.json(); if (j.error) throw new Error(j.error);
+  return { text: cleanText(j.text), gpu: j.ms, ms: Math.round(performance.now() - t), engine: "whisper" };
+}
+async function scribe(a, model) {
+  const t = performance.now();
+  const r = await fetch(`/transcribe-el?model=${model}`, { method: "POST", body: a.buffer, headers: { "content-type": "application/octet-stream", "X-EL-Key": elKey }, signal: AbortSignal.timeout(25000) });
+  let j = {}; try { j = await r.json(); } catch (e) { throw new Error(r.status === 404 ? "The server is the old version: close the black window and run setup.bat again" : `Error ${r.status}`); }
+  if (j.error) throw new Error(j.error);
+  return { text: cleanText(j.text), gpu: j.ms, ms: Math.round(performance.now() - t), engine: model };
+}
+let scribeFail = "";
+async function transcribe(a) {
+  if (noWhisper && !elKey) throw new Error("No speech to text yet: add an ElevenLabs key in System check (card 2)");
+  if (noWhisper) return scribe(a.slice(), sttEng === "whisper" ? "scribe_v3" : sttEng);
+  if (sttEng === "whisper" || !elKey) return whisper(a.slice());
+  try { const r = await scribe(a.slice(), sttEng); scribeFail = ""; return r; }
+  catch (e) { scribeFail = e.message; const r = await whisper(a.slice()); r.fallback = e.message; return r; }   // never lose a line: fall back to Whisper
+}
+async function checkStt() {
+  const h = await health();
+  if (!h) { $("sttKv").innerHTML = `<span>Status</span><b>Not running. Start the show with setup.bat so the speech server runs.</b>`; setDot("dStt", "bad"); setDot("pStt", "bad"); return; }
+  const gpu = h.device === "cuda", cloud = sttEng !== "whisper";
+  let el = !cloud ? "" : !h.elevenlabs ? "The server is the old version: close the black window and run setup.bat again"
+    : !elKey ? "Paste your ElevenLabs key above" : `Key saved (${esc(mask(elKey))}) · press "Say a sentence" to test it`;
+  $("sttKv").innerHTML = `${cloud ? `<span>Using</span><b>ElevenLabs ${ENG[sttEng]}${scribeFail ? " · last try failed: " + esc(scribeFail) : ""}</b><span>Cloud</span><b>${el}</b><span>Backup</span>` : `<span>Using</span>`}
+    <b>Whisper ${esc(h.model)} on ${gpu ? "the NVIDIA GPU" : "the CPU (slower)"}${h.gpu ? " · " + esc(h.gpu) : ""}${cloud ? " (used if the cloud fails)" : ""}</b>`;
+  const c = cloud ? (!h.elevenlabs || !elKey || scribeFail ? "warn" : "ok") : gpu ? "ok" : "warn";
+  setDot("dStt", c); setDot("pStt", c);
+}
+$("sttTest").addEventListener("click", async () => { const b = $("sttTest"); b.disabled = true;
+  try { await ensureMic(); $("sttOut").textContent = "Listening for 5 seconds… say a sentence from your talk."; const a = await recordFor(5);
+    $("sttOut").textContent = "Transcribing…"; const r = await transcribe(a);
+    $("sttOut").innerHTML = `${esc(r.text || "(heard nothing: check the mic above)")}<small>${ENG[r.engine]} took ${r.gpu} ms, ${r.ms} ms round trip${r.fallback ? ` · ElevenLabs failed (${esc(r.fallback)}), so this is Whisper` : ""}</small>`;
+    setDot("dStt", r.text && !r.fallback ? "ok" : "warn"); checkStt(); }
+  catch (e) { $("sttOut").textContent = "Speech to text failed: " + e.message; setDot("dStt", "bad"); setDot("pStt", "bad"); }
+  b.disabled = false; summarise(); });
+let live = null;
+function stopLive() { if (live) { live.stop(); live = null; $("sttLive").textContent = "Listen live"; } }
+$("sttLive").addEventListener("click", async () => {
+  if (live) return stopLive();
+  await ensureMic(); $("sttOut").textContent = "Listening… talk normally.";
+  let q = Promise.resolve();
+  live = new Segmenter((a) => { q = q.then(() => transcribe(a)).then(r => { if (r.text) { $("sttOut").innerHTML = esc(r.text) + `<small>${ENG[r.engine]} · ${r.gpu} ms${r.fallback ? " · ElevenLabs failed, used Whisper" : ""}</small>`; } }).catch(() => {}); });
+  live.start(); $("sttLive").textContent = "Stop listening";
+});
+
+// ---------- Claude: is the key there, and does it answer? ----------
+let apiKey = ""; try { apiKey = localStorage.getItem("anthropicKey") || ""; } catch (e) {}
+const mask = (k) => k ? `${k.slice(0, 7)}…${k.slice(-4)}` : "";
+let aiState = "";
+function showKey(extra) { $("aiKv").innerHTML = `<span>Key</span><b>${apiKey ? "Saved in this browser (" + esc(mask(apiKey)) + ")" : "None saved. Optional: the show runs without it."}</b>${extra || ""}`; }
+async function pingClaude() {
+  if (!apiKey) { showKey(); aiState = "warn"; setDot("dAi", "warn"); setDot("pAi", "warn"); summarise(); return; }
+  showKey(`<span>Test</span><b>Asking Claude Haiku 5.5…</b>`);
+  const t = performance.now();
+  try {
+    const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: AbortSignal.timeout(8000),
+      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true", "content-type": "application/json" },
+      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 8, messages: [{ role: "user", content: "Reply with the single word: ready" }] }) });
+    const ms = Math.round(performance.now() - t);
+    if (!r.ok) { let m = r.status === 401 ? "The key was rejected" : `Error ${r.status}`; try { const j = await r.json(); if (j.error && j.error.message) m += `: ${j.error.message}`; } catch (e) {}
+      throw new Error(m); }
+    const j = await r.json(); const said = ((j.content || [])[0] || {}).text || "";
+    showKey(`<span>Test</span><b>Answered "${esc(said.trim())}" in ${ms} ms${ms > 3000 ? " (slow: the local judges would take over)" : ""}</b>`);
+    aiState = ms > 3000 ? "warn" : "ok";
+  } catch (e) { showKey(`<span>Test</span><b>${esc(e.name === "TimeoutError" ? "No answer in 8 s (offline?)" : e.message)}</b>`); aiState = "bad"; }
+  setDot("dAi", aiState); setDot("pAi", aiState); summarise();
+}
+$("aiPing").addEventListener("click", pingClaude);
+$("aiSave").addEventListener("click", () => { const k = $("aiKey").value.trim(); if (!k) return; apiKey = k; $("aiKey").value = "";
+  try { localStorage.setItem("anthropicKey", k); } catch (e) {} pingClaude(); });
+
+// ---------- the show window, and where rehearsals are saved ----------
+let runsInfo = null;
+async function checkShow() {
+  const on = Date.now() - lastSeen < 6000, s = steps[cur];
+  try { const r = await fetch("/rehearsal/list"); runsInfo = r.ok ? await r.json() : null; } catch (e) { runsInfo = null; }
+  $("showKv").innerHTML = `<span>Show</span><b>${on ? "Connected" : "Not connected: open the show window (setup.bat opens both)"}</b>
+    <span>Slides</span><b>${steps.length || "–"} steps${s ? " · now on " + esc(s.name) : ""}</b>
+    <span>Graphics</span><b>${showGpu ? esc(showGpu.replace(/^ANGLE \((.*)\)$/, "$1")) + (/nvidia|geforce|rtx/i.test(showGpu) ? " ✓" : " · not the NVIDIA card: run setup.bat again") : "–"}</b>
+    <span>Pictures</span><b>${Object.keys(thumbs).length || "numbered"} slide pictures</b>
+    <span>Rehearsals</span><b>${runsInfo ? `${runsInfo.runs.length} saved · ${esc(runsInfo.folder)}` : "The server can't save rehearsals (old server running?)"}</b>`;
+  const nv = !showGpu || /nvidia|geforce|rtx/i.test(showGpu);
+  const c = on && runsInfo && nv ? "ok" : on ? "warn" : "bad"; setDot("dShow", c); setDot("pShow", c);
+}
+function summarise() {
+  const ids = ["pMic", "pStt", "pAi", "pShow"], st = ids.map(i => ($(i).className.match(/ok|warn|bad/) || [""])[0]);
+  const bad = st.filter(x => x === "bad").length, warn = st.filter(x => x === "warn").length;
+  $("ckSum").textContent = st.includes("") ? "Checking…" : bad ? `${bad} check${bad > 1 ? "s" : ""} failed: see the red cards` : warn ? "Everything runs. Amber items are worth a look." : "All good. Ready to present.";
+}
+async function runChecks() {
+  await listMics(); try { await ensureMic(); } catch (e) { $("lvlTxt").textContent = "Couldn't open the microphone: " + e.message; setDot("dMic", "bad"); setDot("pMic", "bad"); }
+  checkStt(); checkShow(); pingClaude();
+}
+$("ckAgain").addEventListener("click", runChecks);
+setInterval(() => { if (mode === "check") checkShow(); }, 3000);
+
+// ---------- cutting speech into pieces at pauses (and at slide changes) ----------
+class Segmenter {
+  constructor(onSeg) { this.onSeg = onSeg; this.f = (d) => this.push(d); this.clock = 0; this.reset(0); }
+  start() { this.clock = 0; this.reset(0); Mic.subs.add(this.f); }
+  stop() { Mic.subs.delete(this.f); this.cut("stop"); }
+  now() { return this.clock / SR; }
+  reset(at) { this.parts = []; this.n = 0; this.t0 = at; this.quiet = 0; this.voiced = 0; }
+  push(d) {
+    this.parts.push(d.slice()); this.n += d.length; this.clock += d.length;
+    let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
+    if (Math.sqrt(s / d.length) < 0.008) this.quiet += d.length; else { this.quiet = 0; this.voiced += d.length; }
+    const len = this.n / SR;
+    if ((len >= 1.6 && this.quiet >= 0.45 * SR) || len >= 12) this.cut("pause");
+  }
+  cut() {
+    if (!this.n) return;
+    const a = new Float32Array(this.n); let o = 0; for (const p of this.parts) { a.set(p, o); o += p.length; }
+    const t0 = this.t0 / SR, t1 = this.clock / SR, voiced = this.voiced / SR; this.reset(this.clock);
+    if (voiced >= 0.3) this.onSeg(a, t0, t1);   // pure silence isn't sent (Whisper invents words in silence)
+  }
+}
+
+// ======================================================================================
+// Rehearsal: speak normally, change slides by hand; every change and every word is logged
+// ======================================================================================
+const run = { on: false, seg: null, id: "", label: "", started: "", cur: -1, changes: [], segments: [], q: Promise.resolve(), pcm: [], timers: [], saveNote: "" };
+const stamp = () => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
+const nameOf = (i) => steps[i] ? `${i + 1}. ${steps[i].name}` : "Before the start";
+const words = (t) => (t || "").split(/\s+/).filter(Boolean);
+async function startRun() {
+  try { if (!$("micSel").options.length) await listMics(); await ensureMic(); }
+  catch (e) { $("recHint").textContent = "Couldn't open the microphone: " + e.message + ". Open System check to pick it."; return; }
+  const n = (runsInfo && runsInfo.runs.length || 0) + 1;
+  Object.assign(run, { on: true, id: stamp(), label: $("recLabel").value.trim() || `Run ${n}`, started: new Date().toISOString(), cur, changes: [], segments: [], pcm: [], q: Promise.resolve(), saveNote: "" });
+  run.changes.push({ t: 0, from: null, to: cur, name: nameOf(cur), how: "start" });
+  run.seg = new Segmenter(onSegment); run.seg.start();
+  Mic.subs.add(pcmSink);
+  run.timers = [setInterval(flushAudio, 4000), setInterval(() => save(false), 20000)];
+  $("recBtn").textContent = "■ Stop and save"; $("recLabel").disabled = true; $("recDot").classList.add("on");
+  $("feed").innerHTML = ""; feedLine(0, `● Recording "${run.label}" from ${nameOf(cur)}`, true);
+  const h = await health(); if (!h) $("recHint").textContent = "Recording audio, but the speech server isn't answering, so there's no live transcript. The audio is still saved.";
+  else $("recHint").textContent = `Recording, transcribing with ${ENG[sttEng]}${sttEng !== "whisper" && !elKey ? " (no ElevenLabs key saved, so Whisper)" : ""}. Change slides whenever you'd naturally move on.`;
+}
+function pcmSink(d) { const o = new Int16Array(d.length); for (let i = 0; i < d.length; i++) { const v = Math.max(-1, Math.min(1, d[i])); o[i] = v < 0 ? v * 32768 : v * 32767; } run.pcm.push(o); }
+async function flushAudio() {
+  if (!run.pcm.length) return; const parts = run.pcm; run.pcm = [];
+  const n = parts.reduce((a, p) => a + p.length, 0), all = new Int16Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+  try { const r = await fetch(`/rehearsal/audio?id=${run.id || lastId}`, { method: "POST", body: all.buffer }); if (!r.ok) throw 0; } catch (e) { run.saveNote = "Audio couldn't be saved (server not reachable)."; }
+}
+function onSegment(a, t0, t1) {
+  const e = { t0: +t0.toFixed(2), t1: +t1.toFixed(2), slide: run.cur, text: "" }; run.segments.push(e);
+  run.q = run.q.then(() => transcribe(a)).then(r => { e.text = r.text; if (r.engine !== sttEng) e.engine = r.engine; if (r.text) feedLine(e.t0, r.text); }).catch(err => { e.err = String(err.message || err); });
+}
+function slideChanged(was, now) {
+  if (!run.on) return;
+  run.seg.cut();                                     // what was said up to here belongs to the slide being left
+  const t = +run.seg.now().toFixed(2);
+  run.changes.push({ t, from: was, to: now, name: nameOf(now), how: now > was ? "next" : now < was ? "back" : "jump" });
+  run.cur = now; feedLine(t, `→ ${nameOf(now)}`, true);
+}
+function feedLine(t, text, chg) {
+  const p = document.createElement("p"); if (chg) p.className = "chg"; p.innerHTML = `<em>${mmss(t)}</em>${esc(text)}`;
+  const f = $("feed"), atEnd = f.scrollTop + f.clientHeight >= f.scrollHeight - 30; f.append(p); while (f.children.length > 200) f.firstChild.remove();
+  if (atEnd) f.scrollTop = f.scrollHeight;
+}
+let lastId = "";
+async function stopRun() {
+  run.on = false; run.seg.stop(); Mic.subs.delete(pcmSink); run.timers.forEach(clearInterval);
+  $("recBtn").disabled = true; $("recBtn").textContent = "Saving…"; $("recDot").classList.remove("on");
+  run.total = +run.seg.now().toFixed(2);
+  await Promise.race([run.q, new Promise(r => setTimeout(r, 20000))]);   // let the last pieces finish transcribing
+  lastId = run.id; await flushAudio(); const res = await save(true);
+  $("recBtn").disabled = false; $("recBtn").textContent = "● Start rehearsal"; $("recLabel").disabled = false; $("recLabel").value = "";
+  $("recHint").textContent = res ? `Saved in rehearsals/runs as ${run.id}` : "Couldn't save to the laptop folder. A copy is kept in this browser.";
+  showSummary(); loadRuns();
+}
+$("recBtn").addEventListener("click", () => run.on ? stopRun() : startRun());
+
+// the numbers: time per slide, the words around each change, the whole transcript
+function analyse() {
+  const total = run.on ? run.seg.now() : run.total || 0, slides = new Map();
+  run.changes.forEach((c, k) => { const t1 = k + 1 < run.changes.length ? run.changes[k + 1].t : total;
+    if (!slides.has(c.to)) slides.set(c.to, { i: c.to, name: nameOf(c.to), secs: 0, words: 0, visits: 0 });
+    const s = slides.get(c.to); s.secs += t1 - c.t; s.visits++; });
+  let nw = 0; for (const e of run.segments) { const w = words(e.text).length; nw += w; if (slides.has(e.slide)) slides.get(e.slide).words += w; }
+  const transitions = run.changes.slice(1).map(c => ({ t: c.t, from: nameOf(c.from), to: c.name, how: c.how,
+    before: words(run.segments.filter(e => e.slide === c.from && e.t1 <= c.t + 0.05).map(e => e.text).join(" ")).slice(-25).join(" "),
+    after: words(run.segments.filter(e => e.slide === c.to && e.t0 >= c.t - 0.05).map(e => e.text).join(" ")).slice(0, 12).join(" ") }));
+  return { total, words: nw, wpm: total > 30 ? Math.round(nw / (total / 60)) : 0, slides: [...slides.values()].sort((a, b) => a.i - b.i).map(s => ({ ...s, secs: +s.secs.toFixed(1) })), transitions };
+}
+function markdown(a) {
+  const diff = a.total - TARGET, L = [];
+  L.push(`# Rehearsal: ${run.label}`, "", `${new Date(run.started).toLocaleString("en-AU")} · total **${mmss(a.total)}** (${diff > 0 ? mmss(diff) + " over" : mmss(-diff) + " under"} the ${mmss(TARGET)} target) · ${a.words} words · ${a.wpm} words a minute`, "");
+  L.push("## Time per slide", "", "| Slide | Time | Words |", "|---|---:|---:|", ...a.slides.map(s => `| ${s.name}${s.visits > 1 ? ` (${s.visits} visits)` : ""} | ${mmss(s.secs)} | ${s.words} |`), "");
+  L.push("## What you said around each slide change", "");
+  for (const t of a.transitions) L.push(`### ${mmss(t.t)} → ${t.to}${t.how === "back" ? " (went back)" : ""}`, `- Before: "…${t.before}"`, `- After: "${t.after}…"`, "");
+  L.push("## Full transcript", "");
+  let k = 1; const ch = run.changes;
+  for (const e of run.segments) { while (k < ch.length && ch[k].t <= e.t0 + 0.05) { L.push("", `**${mmss(ch[k].t)} → ${ch[k].name}**`, ""); k++; } if (e.text) L.push(`[${mmss(e.t0)}] ${e.text}`); }
+  return L.join("\n");
+}
+async function save(finished) {
+  const a = analyse();
+  const body = { id: run.id, label: run.label, started: run.started, finished, target: TARGET, total: +a.total.toFixed(1), words: a.words, wpm: a.wpm,
+    mic: Mic.label, boostDb: +$("boost").value, stt: ENG[sttEng] + (sttEng !== "whisper" ? " (ElevenLabs)" : " (on the laptop)"), steps: steps.map((s, i) => `${i + 1}. ${s.name}`), plannedCues: steps.map(s => s.cue),
+    slides: a.slides, transitions: a.transitions, changes: run.changes, segments: run.segments, markdown: markdown(a) };
+  try { localStorage.setItem("talk-last-rehearsal", JSON.stringify(body)); } catch (e) {}
+  try { const r = await fetch(`/rehearsal/save?id=${run.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return r.ok ? await r.json() : null; } catch (e) { return null; }
+}
+function showSummary() {
+  const a = analyse(), diff = a.total - TARGET;
+  $("sumTitle").textContent = `${run.label}: ${mmss(a.total)}`;
+  const top = [...a.slides].sort((x, y) => y.secs - x.secs).slice(0, 8);
+  $("sumBody").innerHTML = `<p class="big">${diff > 0 ? `<b class="over">${mmss(diff)} over</b> the ${mmss(TARGET)} target` : `<b class="under">${mmss(-diff)} under</b> the ${mmss(TARGET)} target`} · ${a.words} words · ${a.wpm} words a minute · ${a.transitions.length} slide changes</p>
+    <div class="eyebrow">Longest slides (where to trim first)</div>
+    <div class="tbl"><table><thead><tr><th>Slide</th><th>Time</th><th>Words</th></tr></thead><tbody>${top.map(s => `<tr><td>${esc(s.name)}</td><td>${mmss(s.secs)}</td><td>${s.words}</td></tr>`).join("")}</tbody></table></div>
+    <p class="hint">Saved to 04_rehearsal/runs/${esc(run.id)} (.json, .md and the audio .wav). After a few runs, ask Claude in the chat to analyse them and turn your real words into the cue keywords.${run.saveNote ? " " + esc(run.saveNote) : ""}</p>`;
+  $("sum").showModal();
+}
+$("sumClose").addEventListener("click", () => $("sum").close());
+$("sumRuns").addEventListener("click", async () => { await loadRuns(); compareRuns(); });
+function compareRuns() {
+  const rs = (runsInfo && runsInfo.runs || []).slice(-6);
+  if (!rs.length) { $("sumBody").innerHTML = `<p>No saved runs yet.</p>`; return; }
+  const byName = rs.map(r => new Map((r.slides || []).map(s => [s.name, s.secs])));
+  const names = steps.length ? steps.map((s, i) => `${i + 1}. ${s.name}`) : [...new Set(rs.flatMap(r => (r.slides || []).map(s => s.name)))];
+  $("sumTitle").textContent = "All runs, slide by slide";
+  $("sumBody").innerHTML = `<div class="tbl"><table><thead><tr><th>Slide</th>${rs.map(r => `<th>${esc(r.label || r.id)}</th>`).join("")}</tr></thead><tbody>
+    ${names.map(n => `<tr><td>${esc(n)}</td>${byName.map(m => { const v = m.get(n); return `<td class="${v > 60 ? "long" : ""}">${v == null ? "–" : mmss(v)}</td>`; }).join("")}</tr>`).join("")}
+    <tr class="tot"><td>Total (target ${mmss(TARGET)})</td>${rs.map(r => `<td class="${r.total > TARGET ? "over" : "under"}">${mmss(r.total || 0)}</td>`).join("")}</tr></tbody></table></div>
+    <p class="hint">Slides over a minute are amber.</p>`;
+  if (!$("sum").open) $("sum").showModal();
+}
+let prevRun = new Map();
+async function loadRuns() {
+  try { const r = await fetch("/rehearsal/list"); runsInfo = r.ok ? await r.json() : runsInfo; } catch (e) {}
+  const last = runsInfo && runsInfo.runs.filter(r => r.slides && r.slides.length).slice(-1)[0];
+  prevRun = new Map(last ? last.slides.map(s => [s.name, s.secs]) : []);
+}
+function tickRun() {
+  if (mode !== "rehearse") return;
+  const a = run.on ? analyse() : null, total = a ? a.total : 0;
+  const lastC = run.on ? run.changes[run.changes.length - 1] : null;
+  $("recSlide").textContent = lastC ? mmss(total - lastC.t) : "0:00";
+  $("recWpm").textContent = a && a.wpm ? a.wpm : "–";
+  $("recState").textContent = run.on ? `Recording · ${run.label}` : "Rehearsal · not recording";
+  $("recBar").style.width = Math.min(100, total / (TARGET * 1.25) * 100) + "%"; $("recBar").classList.toggle("over", total > TARGET);
+  if (run.on && Mic.lost) $("recHint").textContent = "The microphone disconnected. Reconnect it: recording carries on once it's back (pick it again in System check).";
+  const now = new Map(a ? a.slides.map(s => [s.name, s.secs]) : []);
+  [...$("list").children].forEach((t, i) => { const n = nameOf(i), d = t.querySelector(".dur"); if (!d) return;
+    d.querySelector(".now").textContent = now.has(n) ? mmss(now.get(n)) : "";
+    d.querySelector(".was").textContent = prevRun.has(n) ? "last " + mmss(prevRun.get(n)) : ""; });
+}
+// ======================================================================================
+// Voice cues: listen, and when the next cue words are heard, move the show on (same as pressing Next)
+// ======================================================================================
+let showSpeaking = false;
+const VC = { on: false, ring: new Float32Array(SR * 4), w: 0, filled: 0, busy: false, coolUntil: 0, sub: null, timer: null, fired: 0, heard: [], claude: true, cBusy: false, cLast: 0 };
+const norm = (t) => (t || "").toLowerCase().replace(/[’']/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+function lev(a, b) { const m = a.length, n = b.length; if (!m) return n; if (!n) return m; let p = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[n]; }
+const sim = (a, b) => 1 - lev(a, b) / Math.max(a.length, b.length, 1);
+// how well the cue phrase appears in what was heard (0..1): word by word, and squashed together ("chat gpt" = "chatgpt")
+function cueScore(heard, cue) {   // a slide can have several cue phrases: "awesome ideas | big ideas"
+  const alts = String(cue || "").split(/\s*\|\s*/).filter(Boolean);
+  return alts.length > 1 ? Math.max(...alts.map(c => cueScore1(heard, c))) : cueScore1(heard, cue);
+}
+function cueScore1(heard, cue) {
+  const H = norm(heard), C = norm(cue); if (!H || !C) return 0;
+  if ((" " + H + " ").includes(" " + C + " ")) return 1;
+  const hw = H.split(" "), cw = C.split(" "); let best = 0;
+  for (let i = 0; i + cw.length <= hw.length; i++) { let s = 0; for (let k = 0; k < cw.length; k++) s += sim(hw[i + k], cw[k]); best = Math.max(best, s / cw.length); }
+  const hc = H.replace(/ /g, ""), cc = C.replace(/ /g, "");
+  for (let L = Math.max(2, cc.length - 2); L <= cc.length + 2; L++) for (let i = 0; i + L <= hc.length; i++) best = Math.max(best, sim(hc.slice(i, i + L), cc));
+  return best;
+}
+const CUE_PASS = 0.8;   // near-misses count ("transformer" for "transformers", "chat GPT" for "ChatGPT")
+function vcPush(d) { const L = VC.ring.length; for (let i = 0; i < d.length; i++) VC.ring[(VC.w + i) % L] = d[i]; VC.w = (VC.w + d.length) % L; VC.filled = Math.min(L, VC.filled + d.length); }
+function vcRecent(sec) { const n = Math.min(VC.filled, Math.round(sec * SR)), L = VC.ring.length, out = new Float32Array(n), st = (VC.w - n + L) % L;
+  for (let i = 0; i < n; i++) out[i] = VC.ring[(st + i) % L]; return out; }
+function vcClear() { VC.ring.fill(0); VC.filled = 0; }
+// one move per cue: the same "next" the button sends, then a short quiet period so it can't skip two slides
+function vcFire(cue, why) {
+  VC.fired++; VC.coolUntil = performance.now() + 1500; vcClear(); VC.heard = [];
+  $("vcHeard").innerHTML = `✓ <mark>${esc(cue)}</mark> · ${esc(why)}: moving on`;
+  send({ type: "cmd", action: "next" });
+}
+async function vcTick() {
+  if (!VC.on || VC.busy || mode === "rehearse") return;
+  const idx = cur, s = steps[idx], cue = s ? s.cue : "let's begin";
+  if (showSpeaking) { $("vcSt").textContent = "Paused while a character speaks"; return; }
+  if (s && !String(s.cue || "").trim()) { $("vcSt").textContent = "No voice cue on this slide: click to move on"; return; }
+  if (performance.now() < VC.coolUntil) return;
+  if (VC.filled < SR * 0.6) return;
+  const tail = vcRecent(0.8); let e = 0; for (let i = 0; i < tail.length; i++) e += tail[i] * tail[i];
+  if (Math.sqrt(e / tail.length) < 0.008) { $("vcSt").textContent = `Listening for "${cue}"`; return; }
+  VC.busy = true;
+  try {
+    const r = await transcribe(vcRecent(2.8));
+    if (cur !== idx) { VC.busy = false; return; }               // the slide moved (clicker, auto-advance) while we were transcribing
+    if (r.text) { VC.heard.push({ t: performance.now(), text: r.text }); VC.heard = VC.heard.filter(h => performance.now() - h.t < 20000); }
+    // the cue counts if it's anywhere in what was just said, or across the last two pieces (a phrase split between reads)
+    const joined = VC.heard.slice(-2).map(h => h.text).join(" ");
+    const sc = Math.max(cueScore(r.text, cue), cueScore(joined, cue));
+    $("vcHeard").innerHTML = r.text ? `Heard: <b>${esc(r.text)}</b>${sc >= CUE_PASS ? "" : ` · ${Math.round(sc * 100)}%`}` : $("vcHeard").innerHTML;
+    if (VC.on && sc >= CUE_PASS && !showSpeaking) vcFire(cue, "heard it");
+    else { $("vcSt").textContent = `Listening for "${cue}"${apiKey && VC.claude ? " · Claude is following along" : ""}`; vcAskClaude(idx); }
+  } catch (err) { $("vcSt").textContent = "Speech to text isn't answering: " + err.message; }
+  VC.busy = false;
+}
+// Claude as the second judge: if you've clearly reached the moment the cue stands for, in your own words, it moves on too
+async function vcAskClaude(idx) {
+  if (!apiKey || !VC.claude || VC.cBusy || performance.now() - VC.cLast < 2200) return;
+  const recent = VC.heard.filter(h => performance.now() - h.t < 15000).map(h => h.text);
+  if (!recent.length) return;
+  const s = steps[idx], nx = steps[idx + 1]; if (!s || !nx) return;
+  VC.cBusy = true; VC.cLast = performance.now();
+  const note = (notes[s.name] || "").slice(0, 600);
+  const system = `You are the slide operator for a live talk (${TOPIC}) given by ${SPEAKER}. You get rough speech-to-text of what the speaker said in the last ~15 seconds (it overlaps, repeats and mishears words). Decide whether they have now said the words or idea that should move the show to the next slide. Advance only when they have clearly reached that moment: the cue words, a close paraphrase of them, or plainly starting to talk about the next slide's topic. Do not advance for a passing mention earlier in a sentence about something else. When unsure, don't advance.`;
+  const user = `Current slide: ${s.name}\nCue that moves on: "${s.cue}"\nNext slide: ${nx.name}${note ? `\nSpeaker's notes for this slide: ${note}` : ""}\n\nWhat they just said (oldest first):\n${recent.map(t => "- " + t).join("\n")}`;
+  try {
+    const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: AbortSignal.timeout(3500),
+      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true", "content-type": "application/json" },
+      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 120, system,
+        tools: [{ name: "decide", description: "Whether to move to the next slide now.", input_schema: { type: "object", properties: {
+          advance: { type: "boolean" }, confidence: { type: "number", description: "0 to 1" }, reason: { type: "string", description: "under 12 words" } }, required: ["advance", "confidence", "reason"] } }],
+        tool_choice: { type: "tool", name: "decide" }, messages: [{ role: "user", content: user }] }) });
+    if (!r.ok) throw new Error(r.status === 401 ? "key rejected" : "error " + r.status);
+    const j = await r.json(), v = ((j.content || []).find(c => c.type === "tool_use") || {}).input || {};
+    if (cur === idx && VC.on && !showSpeaking && performance.now() >= VC.coolUntil && v.advance && (+v.confidence || 0) >= 0.75) vcFire(s.cue, "Claude: " + (v.reason || "that's the moment"));
+    else if (v.reason) $("vcSt").textContent = `Listening for "${s.cue}" · Claude: ${v.reason}`;
+  } catch (e) { $("vcSt").textContent = `Listening for "${s.cue}" · Claude unavailable (${e.name === "TimeoutError" ? "slow" : e.message}), using the words only`; }
+  VC.cBusy = false;
+}
+function vcSlideChanged() { vcClear(); VC.heard = []; VC.coolUntil = Math.max(VC.coolUntil, performance.now() + 700); }   // a fresh start on every slide, however it moved
+async function vcSet(on) {
+  if (on) { try { if (!$("micSel").options.length) await listMics(); await ensureMic(); }
+    catch (e) { $("vcSt").textContent = "Couldn't open the mic: open System check and pick it"; return; }
+    if (!VC.sub) { VC.sub = vcPush; Mic.subs.add(vcPush); }
+    clearInterval(VC.timer); VC.timer = setInterval(vcTick, 350); vcClear(); }
+  else { clearInterval(VC.timer); if (VC.sub) { Mic.subs.delete(vcPush); VC.sub = null; } $("vcHeard").textContent = ""; }
+  VC.on = on; $("vcBtn").classList.toggle("on", on);
+  $("vcBtn").textContent = on ? "🎤 Listening for cue words" : "🎤 Listen for cue words";
+  $("vcSt").textContent = on ? `Listening for "${steps[cur] ? steps[cur].cue : "let's begin"}"` : "Off: slides move only when you click or use the clicker";
+}
+$("vcBtn").addEventListener("click", () => vcSet(!VC.on));
+$("gearBtn").addEventListener("click", () => $("settings").showModal());
+$("setClose").addEventListener("click", () => $("settings").close());
+$("vcClaude").addEventListener("change", () => { VC.claude = $("vcClaude").checked; });
+// background music controls: the show does the playing; this just sets the volume / mute
+let musOn = true, musTouched = 0, musTimer = null;
+$("musVol").addEventListener("input", () => { musTouched = performance.now(); $("musVal").textContent = $("musVol").value + "%";
+  clearTimeout(musTimer); musTimer = setTimeout(() => send({ type: "cmd", action: "music", volume: +$("musVol").value / 100 }), 120); });
+$("musMute").addEventListener("click", () => { musOn = !musOn; send({ type: "cmd", action: "music", on: musOn }); $("musMute").textContent = musOn ? "Mute" : "Unmute"; $("musMute").classList.toggle("on", !musOn); });
+// the show window's rehearsal panel drives this: start/stop from the show, and we report back every second
+let rehSaved = "";
+async function rehCommand(m) {
+  if (m.action === "start" && !run.on) { if (m.label) $("recLabel").value = m.label; if (mode !== "rehearse") setMode("rehearse"); await startRun(); }
+  else if (m.action === "stop" && run.on) { await stopRun(); rehSaved = run.id; }
+  rehReport();
+}
+function rehReport() {
+  const a = run.on ? analyse() : null, lastC = run.on ? run.changes[run.changes.length - 1] : null;
+  const last = run.segments.filter(x => x.text).slice(-1)[0];
+  bus.postMessage({ type: "reh-status", on: run.on, label: run.label, total: a ? a.total : (run.total || 0), slide: a && lastC ? a.total - lastC.t : 0,
+    heard: run.on && last ? last.text : "", saved: !run.on ? rehSaved : "" });
+}
+setInterval(rehReport, 1000);   // the show's panel listens for this (and knows the presenter is alive)
+addEventListener("beforeunload", (e) => { if (run.on) { save(false); e.preventDefault(); e.returnValue = ""; } });
+{ const m = new URLSearchParams(location.search).get("mode"); if (["check", "rehearse", "present"].includes(m)) setMode(m); }
+
+render(); tick();
+}
+</script>
+</body>
+</html>

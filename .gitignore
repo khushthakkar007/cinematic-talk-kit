@@ -1,0 +1,16 @@
+native/.venv/
+native/models/
+native/machine.json
+__pycache__/
+*.pyc
+node_modules/
+rehearsals/runs/*
+!rehearsals/runs/.gitkeep
+talk/notes.json
+talk/thumbs/
+talk/import/
+*.bak
+*.part
+review/
+.DS_Store
+preview/

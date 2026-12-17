@@ -1,0 +1,374 @@
+{
+  "title": "Your Talk, Made Cinematic",
+  "subtitle": "A demo of every scene pattern in the kit",
+  "speaker": "Your Name",
+  "target_minutes": 10,
+  "acts": [
+    "Opening",
+    "The idea",
+    "Close"
+  ],
+  "vocabulary": [
+    "Claude",
+    "PowerPoint",
+    "Whisper",
+    "ElevenLabs"
+  ],
+  "music": {
+    "src": "",
+    "volume": 0.1
+  },
+  "hud": true,
+  "subtitles": true,
+  "theme": {
+    "palettes": [
+      [
+        "#6fd8ff",
+        "#a58bff"
+      ],
+      [
+        "#5cf2c0",
+        "#6fb6ff"
+      ],
+      [
+        "#ffc46b",
+        "#ff7aa8"
+      ]
+    ]
+  },
+  "characters": {
+    "guide": {
+      "name": "The Guide",
+      "clips": {
+        "hello": {
+          "src": "media/characters/guide/hello.mp4",
+          "line": "Hello! I'm a placeholder for your AI guest. Make me with the characters skill."
+        }
+      }
+    }
+  },
+  "custom_scenes": [
+    "scenes/example-orbit.js"
+  ],
+  "steps": [
+    {
+      "name": "Opening title",
+      "act": 1,
+      "pattern": "title",
+      "eyebrow": "Demo",
+      "title": "Your talk, **made cinematic**",
+      "subtitle": "Say the cue, the show moves on",
+      "cue": "",
+      "notes": "No cue on the first slide: click to move on.",
+      "fx": [
+        {
+          "name": "sweep",
+          "target": "h1",
+          "at": 0.9
+        },
+        {
+          "name": "trail",
+          "shape": "spark",
+          "count": 9,
+          "size": 2.6,
+          "y": 84,
+          "at": 1.2,
+          "opacity": 0.7
+        }
+      ]
+    },
+    {
+      "name": "The big idea",
+      "act": 1,
+      "pattern": "statement",
+      "eyebrow": "One idea per scene",
+      "text": "Every slide becomes a **scene** that moves when you speak.",
+      "cue": "when you speak|moves on its own",
+      "notes": "Cues are phrases you actually say just before the change. Several phrases, separated by |.",
+      "fx": [
+        {
+          "name": "viewfinder",
+          "target": "h2",
+          "at": 1.0
+        },
+        {
+          "name": "glow",
+          "at": 1.9,
+          "pulses": 1
+        }
+      ]
+    },
+    {
+      "name": "Strike it out",
+      "act": 1,
+      "pattern": "statement",
+      "eyebrow": "Effects",
+      "text": "Less ~~reading~~, more **listening**",
+      "cue": "more listening|listening",
+      "notes": "Shows the strike and glow effects from talk.json: no custom code.",
+      "fx": [
+        {
+          "name": "strike",
+          "at": 1.0
+        },
+        {
+          "name": "glow",
+          "at": 1.3
+        }
+      ]
+    },
+    {
+      "name": "Act 2 title",
+      "act": 2,
+      "pattern": "act",
+      "title": "The idea",
+      "cue": "three things|three steps"
+    },
+    {
+      "name": "Three steps",
+      "act": 2,
+      "pattern": "bullets",
+      "title": "How it works",
+      "reveal": "one-by-one",
+      "items": [
+        {
+          "text": "Bring your **PowerPoint**",
+          "detail": "Text, images and notes come across."
+        },
+        "Pick a design route",
+        "Build, rehearse, present"
+      ],
+      "cues": [
+        "design route|pick a look",
+        "rehearse|build it"
+      ],
+      "cue": "for example|picture this"
+    },
+    {
+      "name": "A picture",
+      "act": 2,
+      "pattern": "image",
+      "src": "media/images/demo-wide.jpg",
+      "title": "Full-bleed images",
+      "caption": "A slow push keeps a still picture alive.",
+      "cue": "side by side|next to it",
+      "fx": [
+        {
+          "name": "vignette",
+          "at": 1.0,
+          "strength": 0.85,
+          "duration": 1.6,
+          "sound": "rumble"
+        }
+      ]
+    },
+    {
+      "name": "Side by side",
+      "act": 2,
+      "pattern": "split",
+      "src": "media/images/demo-split.jpg",
+      "side": "left",
+      "eyebrow": "Split",
+      "title": "Picture and words",
+      "items": [
+        "Good for a photo with three points",
+        "Image slides in, text rises"
+      ],
+      "cue": "one number|big number",
+      "fx": [
+        {
+          "name": "shockwave",
+          "target": ".pic",
+          "at": 1.0
+        },
+        {
+          "name": "callout",
+          "target": ".pic",
+          "x": 62,
+          "y": 42,
+          "d": 22,
+          "label": "?",
+          "at": 2.4
+        }
+      ]
+    },
+    {
+      "name": "One number",
+      "act": 2,
+      "pattern": "stat",
+      "eyebrow": "Stat",
+      "value": "175",
+      "suffix": "B",
+      "label": "A big number counts up as you say it",
+      "note": "Source goes here",
+      "cue": "compare|in a chart",
+      "fx": [
+        {
+          "name": "glow",
+          "target": ".val",
+          "at": 1.6,
+          "pulses": 1,
+          "size": 1.8
+        }
+      ]
+    },
+    {
+      "name": "Bars",
+      "act": 2,
+      "pattern": "bars",
+      "title": "Bars grow in",
+      "unit": "%",
+      "source": "Example data",
+      "bars": [
+        {
+          "label": "Today",
+          "value": 3
+        },
+        {
+          "label": "Next year",
+          "value": 7
+        },
+        {
+          "label": "Later",
+          "value": 13,
+          "highlight": true
+        }
+      ],
+      "cue": "over time|timeline"
+    },
+    {
+      "name": "Timeline",
+      "act": 2,
+      "pattern": "timeline",
+      "title": "A timeline",
+      "reveal": "one-by-one",
+      "events": [
+        {
+          "year": "1956",
+          "label": "The term is coined"
+        },
+        {
+          "year": "2017",
+          "label": "A key invention"
+        },
+        {
+          "year": "2022",
+          "label": "Everyone notices"
+        }
+      ],
+      "cues": [
+        "2017|invention",
+        "2022|everyone"
+      ],
+      "cue": "two options|on one hand"
+    },
+    {
+      "name": "Compare",
+      "act": 2,
+      "pattern": "compare",
+      "title": "Two options",
+      "left": {
+        "title": "Option A",
+        "items": [
+          "Fast",
+          "Costs more"
+        ]
+      },
+      "right": {
+        "title": "Option B",
+        "items": [
+          "Cheaper",
+          "More effort"
+        ]
+      },
+      "cue": "the tools|we use"
+    },
+    {
+      "name": "Tools",
+      "act": 2,
+      "pattern": "logos",
+      "title": "Logos in a row",
+      "logos": [
+        {
+          "src": "media/logos/tool-a.png",
+          "label": "Tool A"
+        },
+        {
+          "src": "media/logos/tool-b.png",
+          "label": "Tool B"
+        },
+        {
+          "src": "media/logos/tool-c.png",
+          "label": "Tool C"
+        }
+      ],
+      "cue": "special guest|ask our guest"
+    },
+    {
+      "name": "Guest speaks",
+      "act": 2,
+      "pattern": "character",
+      "who": "guide",
+      "clip": "hello",
+      "auto_next": true,
+      "cue": "",
+      "notes": "Character clips play full screen (or layout: corner) with subtitles, and move on by themselves when they finish."
+    },
+    {
+      "name": "Custom scene",
+      "act": 3,
+      "pattern": "example-orbit",
+      "title": "Your **own** scenes",
+      "items": [
+        "Diagrams",
+        "Processes",
+        "3D moments",
+        "Anything"
+      ],
+      "cue": "to finish|best way"
+    },
+    {
+      "name": "A quote",
+      "act": 3,
+      "pattern": "quote",
+      "text": "The best way to predict the future is to **invent it**.",
+      "who": "Alan Kay",
+      "cue": "thank you|questions",
+      "fx": [
+        {
+          "name": "halo",
+          "at": 0.4,
+          "size": 60,
+          "opacity": 0.7
+        }
+      ]
+    },
+    {
+      "name": "Close",
+      "act": 3,
+      "pattern": "end",
+      "title": "Thank you",
+      "tag": "Over to you",
+      "ask": "Any **questions**?",
+      "cue": "",
+      "palette": [
+        "#ff9a6b",
+        "#ffd36b"
+      ],
+      "fx": [
+        {
+          "name": "halo",
+          "at": 0.3,
+          "pulses": 2
+        },
+        {
+          "name": "heartbeat",
+          "target": ".ask .hl",
+          "at": 1.2
+        }
+      ]
+    }
+  ],
+  "sfx": true,
+  "sfx_volume": 0.5
+}

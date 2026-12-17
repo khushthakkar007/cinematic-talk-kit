@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talk Show</title>
+<!-- The show. Everything it shows comes from ../talk/talk.json (and media in ../talk/media). Patterns live below in PATTERNS;
+     a talk can add its own scenes in ../talk/scenes/*.js (see .claude/skills/talk-show-engine). Presenter view: presenter.html. -->
+<style>
+:root {
+  --bg: #04050a; --ink: #f3f5fa; --muted: #9aa3b5; --faint: rgba(243,245,250,.08); --line: rgba(243,245,250,.14);
+  --a1: #6fd8ff; --a2: #a58bff;                       /* accent pair, switched per act */
+  --display: "Segoe UI Variable Display", "SF Pro Display", "Inter", "Helvetica Neue", system-ui, sans-serif;
+  --body: "Segoe UI Variable Text", "SF Pro Text", "Inter", "Helvetica Neue", system-ui, sans-serif;
+  --ease: cubic-bezier(.2,.7,.1,1);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: #000; color: var(--ink); overflow: hidden; font-family: var(--body); }
+body { display: grid; place-items: center; cursor: default; }
+body.hidecursor { cursor: none; }
+#stage { position: relative; width: min(100vw, 177.78vh); aspect-ratio: 16 / 9; background: var(--bg); overflow: hidden; container-type: size; isolation: isolate; }
+#bg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
+.glow { position: absolute; inset: -20%; z-index: 0; pointer-events: none; opacity: .55; transition: background 1.6s var(--ease);
+  background: radial-gradient(60% 50% at 20% 15%, color-mix(in srgb, var(--a2) 22%, transparent), transparent 70%),
+              radial-gradient(50% 45% at 85% 90%, color-mix(in srgb, var(--a1) 18%, transparent), transparent 70%); }
+.scene { position: absolute; inset: 0; z-index: 2; visibility: hidden; opacity: 0; display: grid; padding: 7cqh 7cqw; }
+.scene.overlay { z-index: 5; padding: 0; pointer-events: none; }
+.eyebrow { font: 600 1.15cqw/1.2 var(--body); letter-spacing: .22em; text-transform: uppercase; color: var(--a1); }
+.display { font-family: var(--display); font-weight: 650; letter-spacing: -.02em; line-height: 1.02; }
+.strike { position: relative; --s: 0; } .strike::after { content: ""; position: absolute; left: -2%; right: -2%; top: 54%; height: .09em; background: var(--a2); border-radius: 9px; transform: scaleX(var(--s)); transform-origin: left; }
+.hl { background: linear-gradient(90deg, var(--a1), var(--a2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.muted { color: var(--muted); }
+.w { display: inline-block; will-change: transform; }      /* a word, for word-by-word entrances */
+/* --- title / act / end --- */
+.p-title, .p-act, .p-end { place-content: center; text-align: center; gap: 2.2cqh; }
+.p-title h1 { font-size: 7.4cqw; } .p-title p { font-size: 1.9cqw; color: var(--muted); }
+.p-act .num { font: 600 1.4cqw/1 var(--body); letter-spacing: .35em; text-transform: uppercase; color: var(--a1); }
+.p-act h2 { font-size: 6.4cqw; }
+.p-act .rule { width: 0; height: 2px; margin: 0 auto; background: linear-gradient(90deg, transparent, var(--a1), var(--a2), transparent); }
+.p-end h2 { font-size: 6cqw; } .p-end p { font-size: 1.8cqw; color: var(--muted); }
+.p-end .tag { display: inline-flex; gap: .8cqw; align-items: center; margin-top: 3cqh; padding: 1cqh 1.6cqw; border: 1px solid var(--line); border-radius: 99px; font-size: 1.4cqw; }
+.p-end .ask { margin-top: 1.4cqh; font: 650 3cqw/1.1 var(--display); }
+/* --- statement / quote --- */
+.p-statement { place-content: center; gap: 2.6cqh; max-width: 82cqw; margin: 0 auto; }
+.p-statement h2 { font-size: var(--fs, 5.2cqw); }
+.p-statement p { font-size: 1.8cqw; color: var(--muted); max-width: 60cqw; line-height: 1.45; }
+.p-quote { place-content: center; max-width: 76cqw; margin: 0 auto; gap: 3cqh; }
+.p-quote blockquote { font: 500 var(--fs, 3.6cqw)/1.25 var(--display); letter-spacing: -.01em; }
+.p-quote blockquote::before { content: "“"; display: block; font-size: 9cqw; line-height: .6; color: var(--a1); opacity: .7; }
+.p-quote cite { font-style: normal; font-size: 1.5cqw; color: var(--muted); letter-spacing: .08em; }
+/* --- bullets / compare / logos --- */
+.p-bullets { align-content: center; gap: 4cqh; }
+.p-bullets h2 { font-size: 4cqw; }
+.p-bullets ul { list-style: none; display: grid; gap: 2.4cqh; max-width: 72cqw; }
+.p-bullets li { display: grid; grid-template-columns: 3.2cqw 1fr; align-items: baseline; font-size: var(--fs, 2.3cqw); line-height: 1.3; }
+.p-bullets li::before { content: attr(data-n); font: 600 1.2cqw/1 var(--body); color: var(--a1); letter-spacing: .1em; }
+.p-bullets li small { display: block; font-size: .62em; color: var(--muted); margin-top: .6cqh; line-height: 1.4; }
+.p-compare { align-content: center; gap: 4cqh; }
+.p-compare h2 { font-size: 3.6cqw; text-align: center; }
+.p-compare .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 3cqw; }
+.p-compare .col { border: 1px solid var(--line); border-radius: 1.6cqw; padding: 3.4cqh 2.4cqw; background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.01)); }
+.p-compare .col h3 { font: 650 2.2cqw/1.1 var(--display); margin-bottom: 2.4cqh; }
+.p-compare .col:nth-child(1) h3 { color: var(--a1); } .p-compare .col:nth-child(2) h3 { color: var(--a2); }
+.p-compare li { list-style: none; font-size: 1.7cqw; line-height: 1.35; padding: 1.1cqh 0; border-top: 1px solid var(--faint); }
+.p-logos { align-content: center; justify-items: center; gap: 6cqh; }
+.p-logos h2 { font-size: 3.8cqw; text-align: center; }
+.p-logos .row { display: flex; gap: 5cqw; align-items: center; justify-content: center; flex-wrap: wrap; }
+.p-logos figure { display: grid; justify-items: center; gap: 1.6cqh; }
+.p-logos img { height: 9cqh; width: auto; max-width: 14cqw; object-fit: contain; }
+.p-logos figcaption { font-size: 1.4cqw; color: var(--muted); }
+/* --- image / split / video --- */
+.p-image { padding: 0; }
+.p-image .media, .p-video .media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.p-image.contain .media { object-fit: contain; padding: 6cqh 6cqw; }
+.p-image .shade { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(4,5,10,.85), rgba(4,5,10,0) 45%); }
+.p-image .cap { position: absolute; left: 7cqw; bottom: 8cqh; right: 30cqw; display: grid; gap: 1.6cqh; }
+.p-image .cap h2 { font-size: 4.2cqw; } .p-image .cap p { font-size: 1.7cqw; color: #d6dbe6; }
+.p-split { grid-template-columns: 1fr 1fr; gap: 5cqw; align-items: center; }
+.p-split.right { direction: rtl; } .p-split.right > * { direction: ltr; }
+.p-split .pic { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 1.4cqw; border: 1px solid var(--line); }
+.p-split .txt { display: grid; gap: 2.4cqh; } .p-split h2 { font-size: 3.6cqw; } .p-split p, .p-split li { font-size: 1.8cqw; line-height: 1.45; color: #d6dbe6; }
+.p-split ul { list-style: none; display: grid; gap: 1.4cqh; } .p-split li::before { content: "—  "; color: var(--a1); }
+.p-video { padding: 0; background: #000; }
+.p-video .cap { position: absolute; left: 6cqw; top: 6cqh; } .p-video .cap h2 { font-size: 3cqw; text-shadow: 0 .3cqw 2cqw #000; }
+/* --- stat / bars / timeline --- */
+.p-stat { place-content: center; text-align: center; gap: 2cqh; }
+.p-stat .val { font: 700 15cqw/0.9 var(--display); letter-spacing: -.04em; }
+.p-stat .lab { font-size: 2.4cqw; max-width: 60cqw; margin: 0 auto; line-height: 1.3; }
+.p-stat .note { font-size: 1.3cqw; color: var(--muted); }
+.p-bars { align-content: center; gap: 5cqh; }
+.p-bars h2 { font-size: 3.6cqw; }
+.p-bars .chart { display: grid; gap: 2.2cqh; max-width: 78cqw; }
+.p-bars .bar { display: grid; grid-template-columns: 18cqw 1fr 9cqw; align-items: center; gap: 1.6cqw; font-size: 1.7cqw; }
+.p-bars .track { height: 3.6cqh; border-radius: 99px; background: var(--faint); overflow: hidden; }
+.p-bars .fill { height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, color-mix(in srgb, var(--a1) 55%, transparent), var(--a1)); }
+.p-bars .bar.hi .fill { background: linear-gradient(90deg, var(--a2), var(--a1)); } .p-bars .bar.hi { font-weight: 650; }
+.p-bars .num { font-variant-numeric: tabular-nums; text-align: right; }
+.p-bars .src { font-size: 1.1cqw; color: var(--muted); }
+.p-timeline { align-content: center; gap: 7cqh; }
+.p-timeline h2 { font-size: 3.6cqw; }
+.p-timeline .line { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2cqw; padding-top: 4cqh; }
+.p-timeline .axis { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, var(--a1), var(--a2)); transform-origin: left; transform: scaleX(0); }
+.p-timeline .ev { position: relative; display: grid; gap: 1.2cqh; }
+.p-timeline .ev::before { content: ""; position: absolute; top: calc(-4cqh - .6cqw + 1px); left: 0; width: 1.2cqw; height: 1.2cqw; border-radius: 50%; background: var(--bg); border: 2px solid var(--a1); }
+.p-timeline .yr { font: 650 2.6cqw/1 var(--display); color: var(--a1); } .p-timeline .lb { font-size: 1.5cqw; line-height: 1.35; color: #d6dbe6; }
+/* --- characters --- */
+.p-character { padding: 0; background: #000; }
+.p-character video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.p-character .name { position: absolute; left: 5cqw; bottom: 6cqh; font: 600 1.3cqw/1 var(--body); letter-spacing: .3em; text-transform: uppercase; color: var(--a1); }
+.overlay.p-character { background: none; }
+.overlay.p-character .frame { position: absolute; right: 3.5cqw; bottom: 6cqh; width: 26cqw; aspect-ratio: 16/9; border-radius: 1.2cqw; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 2cqw 5cqw rgba(0,0,0,.6); }
+.overlay.p-character .frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.overlay.p-character .name { left: auto; right: 4.5cqw; bottom: calc(6cqh + 26cqw * 9 / 16 + 1.4cqh); }
+#subs { position: absolute; left: 50%; bottom: 5.5cqh; transform: translateX(-50%); z-index: 8; max-width: 70cqw; text-align: center; pointer-events: none;
+  font: 500 1.8cqw/1.35 var(--body); padding: .9cqh 1.4cqw; border-radius: .6cqw; background: rgba(0,0,0,.55); opacity: 0; transition: opacity .4s; }
+#subs.on { opacity: 1; }
+/* --- HUD, start screen, rehearsal panel --- */
+.hud { position: absolute; inset: 0; z-index: 9; pointer-events: none; font: 500 .95cqw/1 var(--body); color: rgba(243,245,250,.5); transition: opacity .5s; }
+.hud.off { opacity: 0; }
+.hud .acts { position: absolute; left: 3cqw; bottom: 3.2cqh; display: flex; gap: .5cqw; align-items: center; }
+.hud .acts i { width: 2.4cqw; height: 2px; background: var(--line); border-radius: 2px; transition: background .6s; }
+.hud .acts i.on { background: var(--a1); }
+.hud #where { margin-left: 1cqw; letter-spacing: .14em; text-transform: uppercase; }
+.hud .cue { position: absolute; right: 3cqw; bottom: 3.2cqh; letter-spacing: .04em; }
+.hud .cue b { font-weight: 500; color: rgba(243,245,250,.75); }
+#start { position: absolute; inset: 0; z-index: 20; display: grid; place-content: center; text-align: center; gap: 2.4cqh; background: radial-gradient(70% 60% at 50% 40%, #0c1020, #02030a); cursor: pointer; }
+#start h1 { font-size: 5.4cqw; } #start p { font-size: 1.6cqw; color: var(--muted); }
+#start .go { margin-top: 3cqh; font-size: 1.3cqw; letter-spacing: .3em; text-transform: uppercase; color: var(--a1); }
+#start .err { color: #ff8a8a; font-size: 1.3cqw; max-width: 60cqw; margin: 0 auto; line-height: 1.5; }
+.reh-ui { position: absolute; top: 3cqh; right: 2cqw; z-index: 30; width: 22cqw; padding: 1.8cqh 1.2cqw; border-radius: 1cqw; background: rgba(10,12,20,.92);
+  border: 1px solid var(--line); display: grid; gap: 1.2cqh; font-size: 1cqw; box-shadow: 0 1cqw 4cqw rgba(0,0,0,.5); }
+.reh-ui[hidden] { display: none; }
+.reh-ui .top { display: flex; align-items: center; gap: .6cqw; font-weight: 600; } .reh-ui .dot { width: .8cqw; height: .8cqw; border-radius: 50%; background: #555; }
+.reh-ui .dot.on { background: #ff4d4d; box-shadow: 0 0 .8cqw #ff4d4d; }
+.reh-ui input { width: 100%; padding: .8cqh .6cqw; border-radius: .4cqw; border: 1px solid var(--line); background: #0a0d18; color: var(--ink); font: inherit; }
+.reh-ui .nums { display: grid; grid-template-columns: 1fr 1fr; gap: .6cqw; } .reh-ui .nums b { display: block; font: 650 1.8cqw/1.1 var(--display); } .reh-ui .nums b.late { color: #ff8a8a; }
+.reh-ui .btns { display: flex; gap: .5cqw; } .reh-ui button { flex: 1; padding: .9cqh .4cqw; border-radius: .4cqw; border: 1px solid var(--line); background: #141a2c; color: var(--ink); font: inherit; cursor: pointer; }
+.reh-ui button.on { background: #5a1c1c; border-color: #ff4d4d; } .reh-ui #rhStart { flex: 2; }
+.reh-ui .heard { color: var(--muted); line-height: 1.4; min-height: 2.8em; }
+@media (prefers-reduced-motion: reduce) { .glow { transition: none; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="bg"></canvas>
+  <div class="glow"></div>
+  <div id="scenes"></div>
+  <div id="subs"></div>
+  <div class="hud" id="hud"><div class="acts" id="acts"><span id="where"></span></div><div class="cue">next cue · <b id="cue"></b></div></div>
+  <div id="start"><div class="eyebrow" id="stEyebrow"></div><h1 class="display" id="stTitle">Loading…</h1><p id="stSub"></p><div class="go" id="stGo"></div><div class="err" id="stErr"></div></div>
+  <aside class="reh-ui" id="rehUI" aria-label="Rehearsal" hidden>
+    <div class="top"><span class="dot" id="rhDot"></span><span id="rhState">Rehearsal</span></div>
+    <input id="rhLabel" placeholder="Name this run (e.g. Run 3)" aria-label="Run name">
+    <div class="nums"><div><b id="rhTotal">0:00</b>total</div><div><b id="rhSlide">0:00</b>this slide</div></div>
+    <div class="btns"><button type="button" id="rhStart">● Start recording</button></div>
+    <div class="btns"><button type="button" id="rhBack">← Back</button><button type="button" id="rhNext">Next →</button><button type="button" id="rhHide">Hide</button></div>
+    <div class="heard" id="rhHeard">The presenter window records. Press R to show or hide this panel.</div>
+  </aside>
+</div>
+<script type="importmap">{ "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/", "gsap": "./lib/gsap/index.js", "gsap/": "./lib/gsap/" } }</script>
+<script type="module">
+import * as THREE from "three";
+import { gsap } from "gsap";
+const $ = (id) => document.getElementById(id);
+const stage = $("stage"), Q = new URLSearchParams(location.search);
+const CAPTURE = Q.has("capture");                    // tools/capture.mjs: no sound, no autoplay, instant seeking
+const TALK_URL = Q.get("talk") || "../talk/talk.json";
+const media = (p) => !p ? "" : /^(https?:|data:|\/)/.test(p) ? p : new URL(p, new URL(TALK_URL, location.href)).href;
+gsap.defaults({ ease: "power3.out" });
+
+// ---------------------------------------------------------------- the talk
+let T;
+try { T = await (await fetch(TALK_URL, { cache: "no-store" })).json(); }
+catch (e) { $("stTitle").textContent = "No talk loaded"; $("stErr").textContent = `Couldn't read ${TALK_URL}: ${e.message}. Start the show with setup.bat / setup.sh (opening the file directly doesn't work).`; throw e; }
+const ACTS = T.acts || ["Talk"];
+const PALETTES = (T.theme && T.theme.palettes) || [["#6fd8ff", "#a58bff"], ["#5cf2c0", "#6fb6ff"], ["#ffc46b", "#ff7aa8"], ["#9b8cff", "#5ce1ff"], ["#ff9a6b", "#ffd36b"]];
+const actPal = (act) => PALETTES[((act || 1) - 1) % PALETTES.length];
+if (T.theme && T.theme.display_font) document.documentElement.style.setProperty("--display", T.theme.display_font);
+if (T.theme && T.theme.body_font) document.documentElement.style.setProperty("--body", T.theme.body_font);
+document.title = T.title || "Talk";
+$("stEyebrow").textContent = T.speaker || ""; $("stTitle").textContent = T.title || "Untitled talk"; $("stSub").textContent = T.subtitle || "";
+
+// expand steps that reveal one item at a time into one step per item (each with its own cue)
+function expand(steps) {
+  const out = [];
+  steps.forEach((s, si) => {
+    const BUILTIN = ["title", "act", "statement", "quote", "compare", "logos", "image", "split", "stat", "video", "character", "end"];
+    const items = s.pattern === "bullets" ? s.items : s.pattern === "timeline" ? s.events : s.pattern === "bars" ? s.bars
+      : !BUILTIN.includes(s.pattern) ? s.items : null;      // a custom scene with "reveal": "one-by-one" gets one step per item too (its part(tl, t, k) runs for each)
+    if (s.reveal === "one-by-one" && Array.isArray(items) && items.length > 1) {
+      items.forEach((_, k) => out.push({ ...s, name: k === 0 ? s.name : `${s.name} · ${k + 1}`, _scene: "s" + si, _part: k,
+        cue: k < items.length - 1 ? ((s.cues || [])[k] || "") : s.cue, notes: k === 0 ? s.notes : "" }));
+    } else out.push({ ...s, _scene: s.layout === "corner" ? "o" + si : "s" + si, _part: -1 });
+  });
+  return out;
+}
+const STEPS = expand(T.steps || []);
+if (!STEPS.length) { $("stErr").textContent = "talk.json has no steps yet."; }
+
+// ---------------------------------------------------------------- helpers
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// **double stars** in any text = gradient highlight
+const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<span class="hl">$1</span>').replace(/~~(.+?)~~/g, '<span class="strike">$1</span>').replace(/\n/g, "<br>");   // ~~words~~ = can be struck out (fx "strike")
+// split into words for word-by-word entrances; a highlighted phrase puts the gradient on each word (it can't reach through the wrappers)
+const words = (s) => { let hl = false; return rich(s).split(/(<[^>]+>|\s+)/).map((t) => {
+  if (!t || /^\s+$/.test(t) || t === "<br>") return t;
+  if (t.startsWith('<span class="hl">')) { hl = true; return ""; } if (t === "</span>" && hl) { hl = false; return ""; }
+  if (t.startsWith("<")) return t;
+  return `<span class="w${hl ? " hl" : ""}">${t}</span>`; }).join(""); };
+const sizeFor = (s, big, small, at = 40, far = 160) => { const n = String(s || "").length; const k = Math.min(1, Math.max(0, (n - at) / (far - at))); return (big - (big - small) * k).toFixed(2) + "cqw"; };
+const el = (cls, html) => { const d = document.createElement("section"); d.className = "scene " + cls; d.innerHTML = html; return d; };
+// fn runs going forward, back runs when the step is rewound past this point
+function both(tl, t, fn, back) { tl.call(() => { (tl.reversed() ? back : fn)?.(); }, null, t); }
+const rise = (tl, targets, t, stagger = 0.08, y = 3) => targets && (targets.length ?? 1) ? tl.from(targets, { y: y + "cqh", autoAlpha: 0, duration: 0.9, stagger }, t) : tl;
+const wordsIn = (tl, root, t) => rise(tl, root.querySelectorAll(".w"), t, 0.045, 2.2);
+
+// ---------------------------------------------------------------- sound effects: tiny synthesised sounds (no files). Scenes call kit.sfx.name().
+// Off in capture mode; set "sfx": false in talk.json to silence them, "sfx_volume" (0-1, default .5) to set the level. Music is separate.
+const sfx = (() => {
+  let ctx, master;
+  const ac = () => { if (T.sfx === false || CAPTURE) return null;
+    if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = T.sfx_volume ?? 0.5; master.connect(ctx.destination); } catch { return null; } }
+    if (ctx.state === "suspended") ctx.resume().catch(() => {}); return ctx; };
+  const env = (g, t, a, peak, d) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); };
+  const tone = (c, t, f, { type = "sine", a = 0.01, d = 0.4, v = 0.3, to } = {}) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + a + d); env(g, t, a, v, d); o.connect(g).connect(master); o.start(t); o.stop(t + a + d + 0.05); };
+  const burst = (c, t, { f = 1800, q = 1, a = 0.005, d = 0.12, v = 0.4, type = "bandpass", to } = {}) => { const len = Math.ceil(c.sampleRate * (a + d + 0.1)), b = c.createBuffer(1, len, c.sampleRate), x = b.getChannelData(0);
+    for (let i = 0; i < len; i++) x[i] = Math.random() * 2 - 1; const n = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); n.buffer = b; fl.type = type; fl.frequency.setValueAtTime(f, t);
+    if (to) fl.frequency.exponentialRampToValueAtTime(to, t + a + d); fl.Q.value = q; env(g, t, a, v, d); n.connect(fl).connect(g).connect(master); n.start(t); n.stop(t + a + d + 0.1); };
+  const mk = (fn) => () => { const c = ac(); if (!c) return; try { fn(c, c.currentTime + 0.01); } catch (e) { console.warn("sfx", e); } };
+  return {
+    tap: mk((c, t) => { tone(c, t, 170, { to: 90, d: 0.09, v: 0.22 }); burst(c, t, { f: 900, d: 0.05, v: 0.08 }); }),                       // a soft footstep
+    shutter: mk((c, t) => { burst(c, t, { f: 3200, q: 0.8, d: 0.04, v: 0.5 }); burst(c, t + 0.09, { f: 2200, q: 0.8, d: 0.07, v: 0.4 }); tone(c, t, 1200, { to: 300, d: 0.06, v: 0.1, type: "square" }); }),
+    whoosh: mk((c, t) => burst(c, t, { f: 300, to: 3000, q: 0.7, a: 0.35, d: 0.5, v: 0.35 })),
+    rumble: mk((c, t) => { tone(c, t, 48, { a: 0.6, d: 1.2, v: 0.45, to: 38 }); burst(c, t, { type: "lowpass", f: 160, a: 0.6, d: 1.1, v: 0.4 }); }),
+    thump: mk((c, t) => { tone(c, t, 110, { to: 38, d: 0.35, v: 0.8, a: 0.005 }); burst(c, t, { type: "lowpass", f: 200, d: 0.2, v: 0.3 }); }),
+    blip: mk((c, t) => { tone(c, t, 520, { d: 0.12, v: 0.18, type: "triangle" }); tone(c, t + 0.14, 780, { d: 0.25, v: 0.18, type: "triangle" }); }),   // a questioning blip
+    chime: mk((c, t) => [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(c, t + i * 0.11, f, { a: 0.02, d: 1.4, v: 0.14 }))),                  // warm rising chime
+  };
+})();
+
+// ---------------------------------------------------------------- effects library: reusable, reversible cinematic touches
+// Use them two ways:  (1) in talk.json, on ANY step:  "fx": [{ "name": "shockwave", "target": ".pic", "at": 0.8, "part": 1 }]
+//                     (2) in a custom scene:          kit.fx.shockwave(tl, t, el, { target: ".pic" })
+// Every effect takes (tl, t, root, opts): it adds its tweens to the step's timeline at time t (so Back undoes it), builds any
+// extra elements inside root (the scene), and plays a matching sound unless opts.sound === false (or a sound name to swap it).
+// "target" is a CSS selector inside the scene (default noted per effect). Sizes are in cqw/cqh so they scale with the stage.
+const SHAPES = {
+  dot: `<svg viewBox="0 0 64 64" width="100%" height="100%" fill="currentColor"><circle cx="32" cy="32" r="18"/></svg>`,
+  paw: `<svg viewBox="0 0 64 64" width="100%" height="100%" fill="currentColor"><ellipse cx="32" cy="42" rx="14" ry="11"/><ellipse cx="13" cy="28" rx="6" ry="8" transform="rotate(-18 13 28)"/><ellipse cx="25" cy="17" rx="6" ry="8.5" transform="rotate(-6 25 17)"/><ellipse cx="39" cy="17" rx="6" ry="8.5" transform="rotate(6 39 17)"/><ellipse cx="51" cy="28" rx="6" ry="8" transform="rotate(18 51 28)"/></svg>`,
+  star: `<svg viewBox="0 0 64 64" width="100%" height="100%" fill="currentColor"><path d="M32 6l7.6 16.9 18.4 2-13.7 12.4 3.9 18.1L32 46.2 15.8 55.4l3.9-18.1L6 24.9l18.4-2z"/></svg>`,
+  chevron: `<svg viewBox="0 0 64 64" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12l20 20-20 20"/></svg>`,
+  spark: `<svg viewBox="0 0 64 64" width="100%" height="100%" fill="currentColor"><path d="M32 4c2 16 12 26 28 28-16 2-26 12-28 28-2-16-12-26-28-28 16-2 26-12 28-28z"/></svg>`,
+};
+const pick = (root, sel, dflt) => { const s = sel ?? dflt; if (!s) return [root]; const f = [...root.querySelectorAll(s)]; return f.length ? f : []; };
+const addEl = (parent, css, html = "") => { const d = document.createElement("div"); d.style.cssText = "position:absolute;pointer-events:none;" + css; d.innerHTML = html; parent.appendChild(d); return d; };
+const positioned = (n) => { if (getComputedStyle(n).position === "static") n.style.position = "relative"; return n; };
+// a picture can't hold rings or callouts, so wrap it once in a box that takes its place (same size and position)
+const hostOf = (el) => { if (!/^(IMG|VIDEO|CANVAS)$/.test(el.tagName)) return positioned(el); if (el.parentElement.classList.contains("fxwrap")) return el.parentElement;
+  const abs = getComputedStyle(el).position === "absolute", w = document.createElement("div"); w.className = "fxwrap";
+  w.style.cssText = abs ? "position:absolute;inset:0" : "position:relative;line-height:0;min-width:0"; el.replaceWith(w); w.appendChild(el); return w; };
+const snd = (tl, t, o, dflt) => { const k = o.sound === false ? null : typeof o.sound === "string" ? o.sound : dflt; if (k && sfx[k]) both(tl, t, sfx[k], null); };
+const FX = {
+  // marks walking across the scene (footprints, dots, chevrons): shape, count 11, y 86 (cqh from top), from 5 → to 95 (cqw), size 4.4, every 0.3 s, colour
+  trail(tl, t, root, o = {}) {
+    const n = o.count ?? 11, from = o.from ?? 5, to = o.to ?? 95, size = o.size ?? 4.4, y = o.y ?? 86, every = o.every ?? 0.3, zig = o.zigzag ?? true;
+    const box = addEl(root, "inset:0;z-index:1"), dir = to >= from ? 90 : -90;
+    for (let i = 0; i < n; i++) {
+      const x = from + (to - from) * (n === 1 ? 0 : i / (n - 1)), m = addEl(box, `left:${x}cqw;top:calc(${y}cqh + ${zig && i % 2 ? -size * 0.6 : 0}cqw);width:${size}cqw;height:${size}cqw;margin:-${size / 2}cqw 0 0 -${size / 2}cqw;color:${o.color || "var(--a1)"};opacity:0;transform:rotate(${dir + (zig ? (i % 2 ? -6 : 6) : 0)}deg)`, SHAPES[o.shape || "paw"] || o.shape);
+      const at = t + i * every;
+      tl.fromTo(m, { autoAlpha: 0, scale: 0.4 }, { autoAlpha: o.opacity ?? 0.9, scale: 1, duration: 0.25, ease: "back.out(2)" }, at);
+      if (o.stay !== true) tl.to(m, { autoAlpha: 0, duration: 1.6, ease: "power1.in" }, at + 0.5);
+      snd(tl, at, o, "tap");
+    } },
+  // a camera viewfinder snaps around the target, then a shutter flash: target "h2", gap 3 (cqw), flash true, flashAt 0.8
+  viewfinder(tl, t, root, o = {}) {
+    const g = o.gap ?? 3, w = 0.28, c = o.color || "var(--a1)";
+    pick(root, o.target, "h2").slice(0, 1).forEach((el) => { positioned(el);
+      const cs = [["left", "top", `${w}cqw 0 0 ${w}cqw`], ["right", "top", `${w}cqw ${w}cqw 0 0`], ["left", "bottom", `0 0 ${w}cqw ${w}cqw`], ["right", "bottom", `0 ${w}cqw ${w}cqw 0`]]
+        .map(([h, v, bw]) => addEl(el, `${h}:-${g}cqw;${v}:-${g}cqw;width:2.4cqw;height:2.4cqw;border:0 solid ${c};border-width:${bw};opacity:0`));
+      tl.fromTo(cs, { autoAlpha: 0, scale: 1.7 }, { autoAlpha: 0.9, scale: 1, duration: 0.7, stagger: 0.06 }, t);
+      if (o.flash !== false) { FX.flash(tl, t + (o.flashAt ?? 0.8), root, { ...o, sound: o.sound ?? "shutter" }); tl.to(el, { scale: 1.015, duration: 0.07, yoyo: true, repeat: 1 }, t + (o.flashAt ?? 0.8)); } }); },
+  // a full-screen flash: strength 0.8, colour white
+  flash(tl, t, root, o = {}) {
+    const f = addEl(root, `inset:-10%;background:${o.color || "#fff"};opacity:0;z-index:9`);
+    snd(tl, t, o, "shutter");
+    tl.to(f, { opacity: o.strength ?? 0.8, duration: 0.05, ease: "none" }, t + 0.02).to(f, { opacity: 0, duration: 0.55, ease: "power2.out" }, t + 0.07); },
+  // the room darkens from the edges inward (and can tint): over false, above "img, video, canvas", strength 0.92, x 50 / y 50 (% centre), tint "rgba(30,70,150,.18)", duration 1.4
+  vignette(tl, t, root, o = {}) {
+    // it sits just above the scene's picture (so captions stay bright); with no picture, or with "over": true, it covers everything
+    const pic = o.over ? null : root.querySelector(o.above || "img, video, canvas"), v = addEl(root, `inset:-6%;${pic ? "" : "z-index:8;"}opacity:0;background:radial-gradient(ellipse at ${o.x ?? 50}% ${o.y ?? 50}%, rgba(0,0,0,0) 22%, rgba(1,3,12,${o.strength ?? 0.92}) 85%)`);
+    if (pic) { const after = pic.parentElement.classList.contains("fxwrap") ? pic.parentElement : pic; after.after(v); }
+    if (o.tint) { const c = addEl(root, `inset:0;z-index:0;opacity:0;background:radial-gradient(ellipse at ${o.x ?? 50}% ${o.y ?? 50}%, ${o.tint}, transparent 70%)`); tl.to(c, { opacity: 1, duration: 1.2 }, t); }
+    snd(tl, t, o, null);
+    tl.to(v, { opacity: o.to ?? 1, duration: o.duration ?? 1.4, ease: "power2.inOut" }, t).fromTo(v, { scale: 1.35 }, { scale: 1, duration: o.duration ?? 1.4, ease: "power2.inOut", immediateRender: false }, t); },
+  // the target shakes briefly: target "img", amount 0.3 (cqw), count 10
+  tremble(tl, t, root, o = {}) { snd(tl, t, o, "rumble");
+    tl.to(pick(root, o.target, "img"), { x: (o.amount ?? 0.3) + "cqw", duration: 0.05, yoyo: true, repeat: ((o.count ?? 10) | 1), ease: "none" }, t); },
+  // the target slowly looms closer: target "img", scale 1.07, duration 1.8
+  creep(tl, t, root, o = {}) { snd(tl, t, o, null); tl.to(pick(root, o.target, "img"), { scale: o.scale ?? 1.07, duration: o.duration ?? 1.8, ease: "sine.in" }, t); },
+  // slow push-in on a picture: target "img", scale 1.08, duration 6
+  kenburns(tl, t, root, o = {}) { snd(tl, t, o, null); tl.fromTo(pick(root, o.target, "img"), { scale: 1 }, { scale: o.scale ?? 1.08, duration: o.duration ?? 6, ease: "sine.out", immediateRender: false }, t); },
+  // rings ripple out from the target, which punches on each wave: target "img", waves 2, rings 3, gap 0.38 (s), size 70 (% of target)
+  shockwave(tl, t, root, o = {}) {
+    pick(root, o.target, "img").slice(0, 1).forEach((el) => {
+      const host = hostOf(el), waves = o.waves ?? 2, rings = o.rings ?? 3, gap = o.gap ?? 0.38, sz = o.size ?? 70;
+      for (let w = 0; w < waves; w++) { snd(tl, t + w * gap, o, "thump");
+        tl.to(el, { scale: 1.04, duration: 0.09, yoyo: true, repeat: 1, ease: "power2.out" }, t + w * gap);
+        for (let r = 0; r < rings; r++) { const ring = addEl(host, `left:50%;top:${o.y ?? 50}%;width:${sz}%;aspect-ratio:1;margin:-${sz / 2}% 0 0 -${sz / 2}%;border:.22cqw solid ${o.color || "var(--a1)"};border-radius:50%;opacity:0;z-index:0`);
+          tl.set(ring, { autoAlpha: 0.75, scale: 0.3 }, t + w * gap + r * 0.14).to(ring, { scale: 2.1, autoAlpha: 0, duration: 1.2, ease: "power1.out" }, t + w * gap + r * 0.14); } } }); },
+  // a dashed ring (with an optional label) blinks over a spot on a picture: target "img", x / y / d (% of the picture's box), label "?", blink 3, style "dashed"
+  callout(tl, t, root, o = {}) {
+    pick(root, o.target, "img").slice(0, 1).forEach((el) => {
+      const host = hostOf(el), d = o.d ?? 30;
+      const c = addEl(host, `left:${o.x ?? 50}%;top:${o.y ?? 50}%;width:${d}%;aspect-ratio:1;margin:-${d / 2}% 0 0 -${d / 2}%;border:.3cqw ${o.style || "dashed"} ${o.color || "var(--a1)"};border-radius:50%;opacity:0;display:grid;place-items:center;z-index:3`,
+        o.label ? `<span style="font:700 3.2cqw/1 var(--display);color:${o.color || "var(--a1)"}">${esc(o.label)}</span>` : "");
+      snd(tl, t, o, "blip");
+      tl.fromTo(c, { autoAlpha: 0, scale: 0.6 }, { autoAlpha: 1, scale: 1, duration: 0.5, ease: "back.out(2)" }, t);
+      if (o.blink ?? 3) tl.to(c, { autoAlpha: 0.25, duration: 0.25, yoyo: true, repeat: (o.blink ?? 3) * 2 - 1 }, t + 0.6);
+      if (c.firstElementChild) tl.fromTo(c.firstElementChild, { y: "0.4cqh" }, { y: "-0.8cqh", duration: 0.5, yoyo: true, repeat: 3, ease: "sine.inOut", immediateRender: false }, t + 0.4); }); },
+  // ~~struck~~ words get a line drawn through them, then fade: target ".strike", fade 0.3
+  strike(tl, t, root, o = {}) { const s = pick(root, o.target, ".strike"); snd(tl, t, o, null);
+    tl.to(s, { "--s": 1, duration: 0.6, ease: "power3.inOut", stagger: 0.15 }, t); if (o.fade !== false) tl.to(s, { opacity: o.fade ?? 0.3, duration: 0.8 }, t + 0.3); },
+  // the target glows in the accent colour: target ".hl", size 1.3 (cqw), pulses 0 (= stays lit) or n (glows and fades n times)
+  glow(tl, t, root, o = {}) { const g = pick(root, o.target, ".hl"), p = o.pulses ?? 0; snd(tl, t, o, null);
+    tl.fromTo(g, { filter: "drop-shadow(0 0 0 transparent)" }, { filter: `drop-shadow(0 0 ${o.size ?? 1.3}cqw ${o.color || "var(--a1)"})`, duration: 0.6, ease: "sine.inOut", ...(p ? { yoyo: true, repeat: p * 2 - 1 } : {}), immediateRender: false }, t); },
+  // a soft accent light blooms behind the content: x 50 / y 52 (%), size 70 (cqw), opacity 1, pulses 0
+  halo(tl, t, root, o = {}) { const s = o.size ?? 70;
+    const h = addEl(root, `left:${o.x ?? 50}%;top:${o.y ?? 52}%;width:${s}cqw;height:${s}cqw;margin:-${s / 2}cqw 0 0 -${s / 2}cqw;border-radius:50%;z-index:-1;opacity:0;background:radial-gradient(circle, color-mix(in srgb, ${o.color || "var(--a1)"} 42%, transparent), transparent 62%)`);
+    snd(tl, t, o, null); tl.to(h, { opacity: o.opacity ?? 1, duration: 2, ease: "sine.inOut" }, t);
+    if (o.pulses) tl.fromTo(h, { scale: 1 }, { scale: 1.12, duration: 0.45, yoyo: true, repeat: o.pulses * 2 - 1, ease: "sine.inOut", immediateRender: false }, t + 1); },
+  // the target beats like a heart: target ".hl", beats 2, scale 1.06
+  heartbeat(tl, t, root, o = {}) { snd(tl, t, o, "chime");
+    tl.fromTo(pick(root, o.target, ".hl"), { scale: 1 }, { scale: o.scale ?? 1.06, duration: 0.32, yoyo: true, repeat: (o.beats ?? 2) * 2 - 1, ease: "sine.inOut", stagger: 0.05, immediateRender: false }, t); },
+  // the targets bounce in: target ".w", stagger 0.06
+  pop(tl, t, root, o = {}) { snd(tl, t, o, null);
+    tl.fromTo(pick(root, o.target, ".w"), { scale: 0.4, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.6, ease: "back.out(2.2)", stagger: o.stagger ?? 0.06 }, t); },
+  // a beam of light sweeps across the target: target "h2", colour white, duration 1.1
+  sweep(tl, t, root, o = {}) {
+    pick(root, o.target, "h2").slice(0, 1).forEach((el) => { positioned(el); el.style.overflow = "hidden";
+      const b = addEl(el, `top:-20%;bottom:-20%;left:0;width:30%;opacity:0;background:linear-gradient(100deg, transparent, ${o.color || "rgba(255,255,255,.45)"}, transparent);mix-blend-mode:overlay`);
+      snd(tl, t, o, "whoosh"); tl.fromTo(b, { xPercent: -120, autoAlpha: 1 }, { xPercent: 420, duration: o.duration ?? 1.1, ease: "power2.inOut", immediateRender: false }, t).set(b, { autoAlpha: 0 }, t + (o.duration ?? 1.1)); }); },
+  // just a sound at this moment: sound "whoosh" (any kit.sfx name)
+  sound(tl, t, root, o = {}) { snd(tl, t, { sound: o.sound ?? "whoosh" }, null); },
+};
+// talk.json "fx": run the effects listed on a step. On scene entry: items with no "part" (and the part entered on); on a reveal beat k: items with "part": k
+function runFx(api, s, tl, t, part, entering) {
+  for (const f of s.fx || []) {
+    const p = f.part ?? null, k = Math.max(0, part);
+    if (entering ? (p !== null && p !== k) : p !== part) continue;
+    const fn = FX[f.name]; if (!fn) { console.warn("unknown fx", f.name); continue; }
+    try { fn(tl, t + (f.at ?? 0), api.el, f); } catch (e) { console.error("fx", f.name, e); }
+  }
+}
+
+// ---------------------------------------------------------------- patterns: (step) -> { el, enter(tl, t), part(tl, t, k), leave(tl, t) }
+const PATTERNS = {
+  title: (s) => { const d = el("p-title", `${s.eyebrow ? `<div class="eyebrow">${esc(s.eyebrow)}</div>` : ""}<h1 class="display">${words(s.title)}</h1>${s.subtitle ? `<p>${rich(s.subtitle)}</p>` : ""}`);
+    return { el: d, enter(tl, t) { rise(tl, d.querySelector(".eyebrow"), t); wordsIn(tl, d, t + 0.1); rise(tl, d.querySelector("p"), t + 0.6); } }; },
+  act: (s) => { const n = s.act || 1; const d = el("p-act", `<div class="num">Act ${n}</div><h2 class="display">${words(s.title || ACTS[n - 1] || "")}</h2><div class="rule"></div>${s.subtitle ? `<p class="muted" style="font-size:1.7cqw">${rich(s.subtitle)}</p>` : ""}`);
+    return { el: d, enter(tl, t) { rise(tl, d.querySelector(".num"), t); wordsIn(tl, d, t + 0.15); tl.to(d.querySelector(".rule"), { width: "28cqw", duration: 1.4, ease: "power2.inOut" }, t + 0.3); rise(tl, d.querySelector("p"), t + 0.8); } }; },
+  statement: (s) => { const d = el("p-statement", `${s.eyebrow ? `<div class="eyebrow">${esc(s.eyebrow)}</div>` : ""}<h2 class="display" style="--fs:${sizeFor(s.text, 5.6, 3.2)}">${words(s.text)}</h2>${s.subtitle ? `<p>${rich(s.subtitle)}</p>` : ""}`);
+    return { el: d, enter(tl, t) { rise(tl, d.querySelector(".eyebrow"), t); wordsIn(tl, d, t + 0.1); rise(tl, d.querySelector("p"), t + 0.7); } }; },
+  quote: (s) => { const d = el("p-quote", `<blockquote style="--fs:${sizeFor(s.text, 3.8, 2.4, 60, 240)}">${words(s.text)}</blockquote>${s.who ? `<cite>— ${esc(s.who)}</cite>` : ""}`);
+    return { el: d, enter(tl, t) { rise(tl, d.querySelector("blockquote"), t, 0, 1); wordsIn(tl, d, t + 0.1); rise(tl, d.querySelector("cite"), t + 0.9); } }; },
+  bullets: (s) => { const items = s.items || [];
+    const d = el("p-bullets", `${s.eyebrow ? `<div class="eyebrow">${esc(s.eyebrow)}</div>` : ""}${s.title ? `<h2 class="display">${rich(s.title)}</h2>` : ""}<ul style="--fs:${items.length > 5 ? "1.9cqw" : "2.3cqw"}">${items.map((it, i) => { const o = typeof it === "string" ? { text: it } : it;
+      return `<li data-n="${String(i + 1).padStart(2, "0")}"><span>${rich(o.text)}${o.detail ? `<small>${rich(o.detail)}</small>` : ""}</span></li>`; }).join("")}</ul>`);
+    const lis = [...d.querySelectorAll("li")];
+    return { el: d, enter(tl, t, part) { rise(tl, [d.querySelector(".eyebrow"), d.querySelector("h2")].filter(Boolean), t);
+        if (part >= 0) { tl.set(lis.slice(1), { autoAlpha: 0 }, 0); rise(tl, lis[0], t + 0.35, 0, 2); } else rise(tl, lis, t + 0.35, 0.12, 2); },
+      part(tl, t, k) { tl.fromTo(lis[k], { autoAlpha: 0, y: "2cqh" }, { autoAlpha: 1, y: 0, duration: 0.8 }, t); tl.to(lis.slice(0, k), { opacity: 0.45, duration: 0.6 }, t); } }; },
+  compare: (s) => { const col = (c) => `<div class="col"><h3>${rich(c.title)}</h3><ul>${(c.items || []).map((x) => `<li>${rich(x)}</li>`).join("")}</ul></div>`;
+    const d = el("p-compare", `${s.title ? `<h2 class="display">${rich(s.title)}</h2>` : ""}<div class="cols">${col(s.left || {})}${col(s.right || {})}</div>`);
+    return { el: d, enter(tl, t) { rise(tl, d.querySelector("h2"), t); const cs = d.querySelectorAll(".col");
+      tl.from(cs[0], { x: "-3cqw", autoAlpha: 0, duration: 1 }, t + 0.3).from(cs[1], { x: "3cqw", autoAlpha: 0, duration: 1 }, t + 0.5); rise(tl, d.querySelectorAll("li"), t + 0.8, 0.06, 1.2); } }; },
+  logos: (s) => { const d = el("p-logos", `${s.title ? `<h2 class="display">${rich(s.title)}</h2>` : ""}<div class="row">${(s.logos || []).map((l) => `<figure><img src="${esc(media(l.src))}" alt="${esc(l.label || "")}">${l.label ? `<figcaption>${esc(l.label)}</figcaption>` : ""}</figure>`).join("")}</div>`);
+    return { el: d, enter(tl, t) { rise(tl, d.querySelector("h2"), t); tl.from(d.querySelectorAll("figure"), { scale: 0.85, autoAlpha: 0, duration: 0.9, stagger: 0.15, ease: "back.out(1.6)" }, t + 0.35); } }; },
+  image: (s) => { const d = el("p-image" + (s.fit === "contain" ? " contain" : ""), `<img class="media" src="${esc(media(s.src))}" alt="${esc(s.alt || s.title || "")}">${s.title || s.caption ? `<div class="shade"></div><div class="cap">${s.title ? `<h2 class="display">${rich(s.title)}</h2>` : ""}${s.caption ? `<p>${rich(s.caption)}</p>` : ""}</div>` : ""}`);
+    const img = d.querySelector(".media");
+    return { el: d, enter(tl, t) { tl.fromTo(img, { scale: s.fit === "contain" ? 1 : 1.08 }, { scale: s.fit === "contain" ? 1 : 1.0, duration: 6, ease: "sine.out" }, t - 0.4);   // slow push
+      rise(tl, d.querySelectorAll(".cap > *"), t + 0.5, 0.15); } }; },
+  split: (s) => { const body = s.items ? `<ul>${s.items.map((x) => `<li>${rich(x)}</li>`).join("")}</ul>` : s.text ? `<p>${rich(s.text)}</p>` : "";
+    const d = el("p-split" + (s.side === "right" ? " right" : ""), `<img class="pic" src="${esc(media(s.src))}" alt="${esc(s.alt || "")}"><div class="txt">${s.eyebrow ? `<div class="eyebrow">${esc(s.eyebrow)}</div>` : ""}${s.title ? `<h2 class="display">${rich(s.title)}</h2>` : ""}${body}</div>`);
+    return { el: d, enter(tl, t) { tl.from(d.querySelector(".pic"), { x: (s.side === "right" ? 4 : -4) + "cqw", autoAlpha: 0, duration: 1.1 }, t); rise(tl, d.querySelectorAll(".txt > *, .txt li"), t + 0.3, 0.1); } }; },
+  stat: (s) => { const d = el("p-stat", `${s.eyebrow ? `<div class="eyebrow">${esc(s.eyebrow)}</div>` : ""}<div class="val hl"><span class="n">${esc(s.prefix || "")}${esc(s.value)}${esc(s.suffix || "")}</span></div><div class="lab">${rich(s.label || "")}</div>${s.note ? `<div class="note">${rich(s.note)}</div>` : ""}`);
+    const n = d.querySelector(".n"), target = parseFloat(String(s.value).replace(/,/g, "")), dec = (String(s.value).split(".")[1] || "").length, comma = String(s.value).includes(",");
+    const fmt = (v) => (s.prefix || "") + (comma ? Number(v.toFixed(dec)).toLocaleString("en", { minimumFractionDigits: dec, maximumFractionDigits: dec }) : v.toFixed(dec)) + (s.suffix || "");
+    return { el: d, enter(tl, t) { rise(tl, d.querySelector(".eyebrow"), t); tl.from(d.querySelector(".val"), { scale: 0.92, autoAlpha: 0, duration: 1 }, t + 0.1);
+      if (!isNaN(target)) { const o = { v: +(s.from || 0) }; tl.to(o, { v: target, duration: 1.8, ease: "power2.out", onUpdate: () => { n.textContent = fmt(o.v); } }, t + 0.15); }
+      rise(tl, d.querySelectorAll(".lab, .note"), t + 0.8, 0.15); } }; },
+  bars: (s) => { const bars = s.bars || [], max = Math.max(...bars.map((b) => +b.value || 0), 1);
+    const d = el("p-bars", `${s.title ? `<h2 class="display">${rich(s.title)}</h2>` : ""}<div class="chart">${bars.map((b) => `<div class="bar${b.highlight ? " hi" : ""}"><span>${rich(b.label)}</span><div class="track"><div class="fill" data-w="${(+b.value || 0) / max * 100}"></div></div><span class="num">${esc(b.display ?? b.value)}${esc(s.unit || "")}</span></div>`).join("")}</div>${s.source ? `<div class="src">Source: ${esc(s.source)}</div>` : ""}`);
+    const rows = [...d.querySelectorAll(".bar")];
+    const grow = (tl, r, t) => { rise(tl, r, t, 0, 1.4); tl.to(r.querySelector(".fill"), { width: r.querySelector(".fill").dataset.w + "%", duration: 1.4, ease: "power2.inOut" }, t + 0.1); };
+    return { el: d, enter(tl, t, part) { rise(tl, d.querySelector("h2"), t); if (part >= 0) { tl.set(rows.slice(1), { autoAlpha: 0 }, 0); grow(tl, rows[0], t + 0.4); } else rows.forEach((r, i) => grow(tl, r, t + 0.4 + i * 0.18)); rise(tl, d.querySelector(".src"), t + 1.2); },
+      part(tl, t, k) { tl.set(rows[k], { autoAlpha: 1 }, t); grow(tl, rows[k], t); } }; },
+  timeline: (s) => { const evs = s.events || [];
+    const d = el("p-timeline", `${s.title ? `<h2 class="display">${rich(s.title)}</h2>` : ""}<div class="line"><div class="axis"></div>${evs.map((e) => `<div class="ev"><div class="yr">${esc(e.year)}</div><div class="lb">${rich(e.label)}</div></div>`).join("")}</div>`);
+    const ev = [...d.querySelectorAll(".ev")], axis = d.querySelector(".axis");
+    return { el: d, enter(tl, t, part) { rise(tl, d.querySelector("h2"), t); tl.to(axis, { scaleX: part >= 0 ? 1 / evs.length : 1, duration: 1.6, ease: "power2.inOut" }, t + 0.2);
+        if (part >= 0) { tl.set(ev.slice(1), { autoAlpha: 0 }, 0); rise(tl, ev[0], t + 0.6, 0, 2); } else rise(tl, ev, t + 0.5, 0.25, 2); },
+      part(tl, t, k) { tl.to(axis, { scaleX: (k + 1) / evs.length, duration: 1, ease: "power2.inOut" }, t); tl.fromTo(ev[k], { autoAlpha: 0, y: "2cqh" }, { autoAlpha: 1, y: 0, duration: 0.8 }, t + 0.3); } }; },
+  end: (s) => { const d = el("p-end", `${s.eyebrow ? `<div class="eyebrow">${esc(s.eyebrow)}</div>` : ""}<h2 class="display">${words(s.title || "Thank you")}</h2>${s.subtitle ? `<p>${rich(s.subtitle)}</p>` : ""}${s.tag ? `<div><span class="tag">${rich(s.tag)}</span></div>` : ""}${s.ask ? `<div class="ask">${rich(s.ask)}</div>` : ""}`);
+    return { el: d, enter(tl, t) { rise(tl, d.querySelector(".eyebrow"), t); wordsIn(tl, d, t + 0.1); rise(tl, d.querySelectorAll("p, .tag, .ask"), t + 0.7, 0.2); } }; },
+  video: (s) => { const d = el("p-video", `<video class="media" src="${esc(media(s.src))}" playsinline preload="auto"${s.muted ? " muted" : ""}${s.loop ? " loop" : ""}></video>${s.title ? `<div class="cap"><h2 class="display">${rich(s.title)}</h2></div>` : ""}`);
+    const v = d.querySelector("video"); VIDEOS.push(v);
+    return { el: d, enter(tl, t, part, i) { rise(tl, d.querySelector(".cap"), t + 0.4);
+        both(tl, t, () => { if (CAPTURE) return; v.currentTime = 0; v.play().catch(() => {}); if (s.auto_next !== false && !s.loop) v.onended = () => { if (cur === i) go(i + 1); }; }, () => { v.pause(); v.onended = null; }); },
+      leave(tl, t) { both(tl, t, () => { v.pause(); v.onended = null; }, () => { if (!CAPTURE) v.play().catch(() => {}); }); } }; },
+  character: (s) => { const c = (T.characters || {})[s.who] || { name: s.who }, clip = (c.clips || {})[s.clip] || { src: s.src, line: s.line };
+    const corner = s.layout === "corner";
+    const d = el((corner ? "overlay " : "") + "p-character", corner ? `<div class="frame"><video playsinline preload="auto"></video></div><div class="name">${esc(c.name)}</div>` : `<video playsinline preload="auto"></video><div class="name">${esc(c.name)}</div>`);
+    const v = d.querySelector("video"); v.src = media(clip.src || c.idle || ""); VIDEOS.push(v);
+    return { el: d, enter(tl, t, part, i) { if (corner) tl.from(d.querySelector(".frame"), { y: "4cqh", scale: 0.92, duration: 0.9 }, t);
+        both(tl, t + (corner ? 0.4 : 0.6), () => speak(v, clip, s.auto_next !== false ? i : -1), () => stopSpeak(v)); },
+      leave(tl, t) { both(tl, t, () => stopSpeak(v), null); } }; },
+};
+// a talk can register its own scenes: talk/scenes/<name>.js calls window.registerScene(name, (step, kit) => ({ el, enter, part, leave }))
+window.registerScene = (name, fn) => { PATTERNS[name] = fn; };
+for (const f of T.custom_scenes || []) { try { await import(media(f)); } catch (e) { console.error("custom scene failed", f, e); } }
+
+// ---------------------------------------------------------------- characters speaking + subtitles
+const VIDEOS = []; let speaking = null;
+function speak(v, clip, autoIdx) {
+  if (CAPTURE) return;
+  stopAllSpeech(); speaking = v; v.muted = false; v.currentTime = 0;
+  v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+  if (clip.line) { $("subs").textContent = clip.line; $("subs").classList.toggle("on", T.subtitles !== false); }
+  v.onended = () => { if (speaking === v) speaking = null; $("subs").classList.remove("on"); announce(); if (autoIdx >= 0 && cur === autoIdx) go(autoIdx + 1); };
+  announce();
+}
+function stopSpeak(v) { v.pause(); v.onended = null; if (speaking === v) { speaking = null; $("subs").classList.remove("on"); announce(); } }
+function stopAllSpeech() { for (const v of VIDEOS) if (v === speaking) stopSpeak(v); }
+
+// ---------------------------------------------------------------- build scenes and one timeline per step
+const scenes = {}, tls = [];
+const sceneOf = (i) => STEPS[i] && STEPS[i]._scene;
+STEPS.forEach((s, i) => {
+  if (scenes[s._scene]) return;
+  const make = PATTERNS[s.pattern] || PATTERNS.statement;
+  const api = make(s.pattern in PATTERNS ? s : { ...s, text: s.text || s.title || s.name }, { gsap, THREE, media, rich, words, rise, both, esc, sfx, fx: FX, go: (k) => go(k) });
+  api.overlay = s.layout === "corner"; scenes[s._scene] = api; $("scenes").appendChild(api.el);
+});
+// which base scene and overlay are on screen at step i
+const layer = (i) => { let base = null, over = null; for (let k = 0; k <= i; k++) { const sc = scenes[sceneOf(k)]; if (sc.overlay) over = sceneOf(k); else { base = sceneOf(k); over = null; } } return { base, over }; };
+STEPS.forEach((s, i) => {
+  const tl = gsap.timeline({ paused: true }); const now = layer(i), was = i > 0 ? layer(i - 1) : { base: null, over: null };
+  let t = 0;
+  if (was.over && was.over !== now.over) { const o = scenes[was.over]; o.leave?.(tl, 0); tl.to(o.el, { autoAlpha: 0, duration: 0.5 }, 0); t = 0.3; }
+  if (was.base !== now.base) {
+    const clipish = (k) => ["character", "video"].includes(STEPS.find((x) => x._scene === k)?.pattern);
+    const n = scenes[now.base];
+    if (was.base && clipish(was.base) && clipish(now.base)) {
+      // clip to clip (e.g. one character hands to another): a straight crossfade, the new clip on top, no dark gap between them
+      const o = scenes[was.base]; o.leave?.(tl, 0);
+      tl.fromTo(n.el, { autoAlpha: 0, scale: 1 }, { autoAlpha: 1, duration: 0.5, ease: "sine.inOut" }, 0).to(o.el, { autoAlpha: 0, duration: 0.01 }, 0.5);
+      n.enter(tl, 0, s._part, i); runFx(n, s, tl, 0, s._part, true);   // a character starts speaking just after the crossfade
+    } else {
+      if (was.base) { const o = scenes[was.base]; o.leave?.(tl, 0); tl.to(o.el, { autoAlpha: 0, scale: 0.985, duration: 0.6, ease: "power2.in" }, 0); t = 0.55; }
+      tl.fromTo(n.el, { autoAlpha: 0, scale: 1.015 }, { autoAlpha: 1, scale: 1, duration: 0.9 }, t);
+      n.enter(tl, t + 0.15, s._part, i); runFx(n, s, tl, t + 0.15, s._part, true);
+    }
+  } else if (s._part > 0 && !scenes[s._scene].overlay) { scenes[now.base].part?.(tl, 0.05, s._part); runFx(scenes[now.base], s, tl, 0.05, s._part, false); }
+  if (now.over && now.over !== was.over) { const n = scenes[now.over]; tl.fromTo(n.el, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.6 }, t); n.enter(tl, t + 0.1, s._part, i); runFx(n, s, tl, t + 0.1, s._part, true); }
+  const prevS = STEPS[i - 1] || s, palOf = (x) => x.palette || actPal(x.act);       // a step can set its own "palette": ["#hex", "#hex"] (the accent shifts as it arrives, and back on Back)
+  if (s.act !== prevS.act) both(tl, 0, () => warp(s.act, s.palette), () => warp(prevS.act, prevS.palette));
+  else if (JSON.stringify(palOf(s)) !== JSON.stringify(palOf(prevS))) both(tl, 0.2, () => setPal(palOf(s), 1.4), () => setPal(palOf(prevS), 1.4));
+  tl.to({}, { duration: 0.01 }, ">");
+  tls.push(tl);
+});
+
+// ---------------------------------------------------------------- backdrop: drifting particles, tinted per act, a warp between acts
+const renderer = new THREE.WebGLRenderer({ canvas: $("bg"), antialias: false, alpha: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+const scene3 = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200); camera.position.z = 30;
+const N = 2600, pos = new Float32Array(N * 3), seed = new Float32Array(N);
+for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - 0.5) * 120; pos[i * 3 + 1] = (Math.random() - 0.5) * 70; pos[i * 3 + 2] = -Math.random() * 120; seed[i] = Math.random(); }
+const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("seed", new THREE.BufferAttribute(seed, 1));
+const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uTime: { value: 0 }, uA: { value: new THREE.Color(PALETTES[0][0]) }, uB: { value: new THREE.Color(PALETTES[0][1]) }, uPx: { value: 1 } },
+  vertexShader: `attribute float seed; uniform float uTime; uniform float uPx; varying float vS; varying float vZ;
+    void main() { vec3 p = position; p.x += sin(uTime * .05 + seed * 30.) * 1.5; p.y += cos(uTime * .04 + seed * 20.) * 1.2;
+      vec4 mv = modelViewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mv; vS = seed; vZ = -mv.z;
+      gl_PointSize = (1. + seed * 2.2) * uPx * (60. / vZ); }`,
+  fragmentShader: `uniform vec3 uA; uniform vec3 uB; uniform float uTime; varying float vS; varying float vZ;
+    void main() { float d = length(gl_PointCoord - .5); if (d > .5) discard; float tw = .55 + .45 * sin(uTime * (.6 + vS) + vS * 40.);
+      gl_FragColor = vec4(mix(uA, uB, vS), (1. - d * 2.) * tw * smoothstep(140., 20., vZ) * .9); }` });
+const pts = new THREE.Points(geo, mat); scene3.add(pts);
+const st = { speed: 0.6, warp: 0 };
+function setPal(p, dur = 1.6) {       // fade the accent colours (text and particles) to a new pair
+  const A = mat.uniforms.uA.value, B = mat.uniforms.uB.value, ta = new THREE.Color(p[0]), tb = new THREE.Color(p[1]);
+  const put = () => { stage.style.setProperty("--a1", "#" + A.getHexString()); stage.style.setProperty("--a2", "#" + B.getHexString()); };
+  gsap.killTweensOf(A); gsap.killTweensOf(B);
+  if (CAPTURE || !dur) { A.copy(ta); B.copy(tb); put(); return; }
+  gsap.to(A, { r: ta.r, g: ta.g, b: ta.b, duration: dur, onUpdate: put }); gsap.to(B, { r: tb.r, g: tb.g, b: tb.b, duration: dur });
+}
+function warp(act, pal) {
+  setPal(pal || actPal(act));
+  if (!CAPTURE) gsap.fromTo(st, { warp: 1 }, { warp: 0, duration: 2.2, ease: "power2.out" });
+}
+function resize() { const r = stage.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); mat.uniforms.uPx.value = r.height / 540 * renderer.getPixelRatio(); }
+addEventListener("resize", resize); resize();
+let last = performance.now();
+renderer.setAnimationLoop((now) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; mat.uniforms.uTime.value += dt;
+  const a = geo.attributes.position.array, v = (st.speed + st.warp * 60) * dt;
+  for (let i = 0; i < N; i++) { a[i * 3 + 2] += v * (0.4 + seed[i]); if (a[i * 3 + 2] > 30) a[i * 3 + 2] -= 150; }
+  geo.attributes.position.needsUpdate = true; renderer.render(scene3, camera); });
+warp(1);
+
+// ---------------------------------------------------------------- moving through the steps
+let cur = -1, begun = false, finishing = null, reversing = null, pending = null;
+function go(i) {
+  i = Math.max(0, Math.min(STEPS.length - 1, i)); if (i === cur) return;
+  if (finishing) { finishing.progress(1); finishing = null; }      // a step still easing to its end completes now
+  if (reversing) { if (reversing.progress() > 0) reversing.pause().progress(0); reversing = null; }
+  if (pending) { pending.kill(); pending = null; }                   // a step still waiting must never start late
+  if (i > cur) {
+    const prev = tls[cur]; let delay = 0;
+    if (prev && prev.progress() < 1) { prev.pause(); finishing = gsap.to(prev, { progress: 1, duration: 0.9, ease: "sine.inOut", onComplete: () => { finishing = null; } }); delay = 0.5; }
+    for (let k = cur + 1; k < i; k++) tls[k].pause().progress(1);
+    pending = gsap.delayedCall(delay, () => { pending = null; tls[i].timeScale(1).play(0); });
+  } else { for (let k = cur; k > i; k--) { if (k === cur) reversing = tls[k].timeScale(1.25).reverse(); else tls[k].pause().progress(0); } }
+  cur = i; chrome();
+}
+const next = () => { if (!begun) begin(); else go(cur + 1); }, back = () => go(cur - 1);
+function chrome() {
+  announce(); const s = STEPS[Math.max(0, cur)];
+  $("acts").querySelectorAll("i").forEach((e, k) => e.classList.toggle("on", k < (s ? s.act : 0)));
+  $("where").textContent = cur < 0 ? "" : `${ACTS[(s.act || 1) - 1] || ""}`;
+  $("cue").textContent = cur < 0 ? "click to start" : s.cue ? s.cue.split("|")[0].trim() : "click";
+}
+ACTS.forEach(() => $("acts").insertBefore(document.createElement("i"), $("where")));
+if (T.hud === false) $("hud").classList.add("off");
+
+// ---------------------------------------------------------------- start screen: preload, then a click starts the talk (and unlocks sound)
+let ready = false;
+(async () => {
+  const waits = VIDEOS.slice(0, 6).map((v) => new Promise((r) => { if (v.readyState >= 2 || !v.src) return r(); v.addEventListener("loadeddata", r, { once: true }); v.addEventListener("error", r, { once: true }); setTimeout(r, 6000); }));
+  await Promise.all(waits); ready = true; $("stGo").textContent = "Click, or press space, to begin";
+  window.__show.ready = true;
+})();
+function begin() { if (begun || !ready) return; begun = true; gsap.to("#start", { autoAlpha: 0, duration: 1.2 });
+  music.play().then(() => { if (!MUS.level) music.pause(); }).catch(() => {}); go(0); }
+$("start").addEventListener("click", (e) => { e.stopPropagation(); begin(); });
+
+// ---------------------------------------------------------------- music: loops quietly under the talk, steps aside for any clip with sound
+const music = new Audio(T.music && T.music.src ? media(T.music.src) : ""); music.loop = true; music.volume = 0;
+const MUS = { vol: (T.music && T.music.volume) ?? 0.1, on: !!(T.music && T.music.src) && !CAPTURE, level: 0, held: false };
+const videoWithSound = () => VIDEOS.some((v) => !v.paused && !v.muted && v.volume > 0.01 && v.readyState > 1);
+setInterval(() => {
+  const held = !!speaking || videoWithSound(), target = begun && MUS.on && !held ? MUS.vol : 0;
+  if (held !== MUS.held) { MUS.held = held; announce(); }
+  MUS.level += (target - MUS.level) * (target > MUS.level ? 0.08 : 0.25); if (Math.abs(target - MUS.level) < 0.002) MUS.level = target;
+  music.volume = Math.max(0, Math.min(1, MUS.level));
+  if (target > 0 && music.paused && music.src) music.play().catch(() => {}); else if (target === 0 && MUS.level === 0 && !music.paused) music.pause();
+}, 100);
+
+// ---------------------------------------------------------------- the presenter link: local server (/state, /cmd) first, BroadcastChannel as backup
+const bus = "BroadcastChannel" in window ? new BroadcastChannel("talk-show") : null;
+let relay = true, lastCmd = null;
+const GPU_NAME = (() => { try { const g = renderer.getContext(), x = g.getExtension("WEBGL_debug_renderer_info"); return String(x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)); } catch (e) { return ""; } })();
+const stateMsg = () => ({ type: "state", cur, begun, at: Date.now(), gpu: GPU_NAME, speaking: !!speaking, title: T.title, speaker: T.speaker,
+  target: Math.round((T.target_minutes || 16) * 60), music: { vol: MUS.vol, on: MUS.on, held: MUS.held, playing: !music.paused },
+  steps: STEPS.map((s) => ({ name: s.name, cue: s.cue || "", act: s.act || 1 })) });
+function announce() { if (CAPTURE) return; const m = stateMsg(); if (bus) bus.postMessage(m);
+  if (relay) fetch("/state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) }).catch(() => {}); }
+function command(m) {
+  if (m.action === "music") { if (typeof m.volume === "number") MUS.vol = Math.max(0, Math.min(1, m.volume)); if (typeof m.on === "boolean") MUS.on = m.on; return announce(); }
+  if (m.action === "next") next(); else if (m.action === "back") back(); else if (m.action === "goto") { if (!begun) begin(); go(m.i); }
+}
+if (bus) bus.onmessage = (e) => { const m = e.data || {}; if (m.type === "hello") announce(); else if (m.type === "cmd" && m.via === "bus") command(m); else if (m.type === "reh-status") rehStatus(m); };
+async function pollCmds() { if (CAPTURE) return;
+  try { const r = await fetch(`/cmd?after=${lastCmd === null ? -1 : lastCmd}`); if (!r.ok) throw 0; const { last, cmds } = await r.json();
+    if (lastCmd === null) lastCmd = last; else for (const c of cmds) { lastCmd = Math.max(lastCmd, c.id); command(c); } relay = true;
+  } catch (e) { relay = false; } }
+setInterval(pollCmds, 250); pollCmds(); setInterval(announce, 1500);
+
+// ---------------------------------------------------------------- rehearsal panel (R): the presenter window records; this starts/stops it and moves the slides
+const mm = (s) => { s = Math.max(0, Math.round(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+let rehOn = false, rehSeen = 0;
+function rehStatus(m) { rehSeen = Date.now(); if (m.on && !rehOn) $("rehUI").hidden = false; rehOn = !!m.on;
+  $("rhDot").classList.toggle("on", rehOn); $("rhStart").classList.toggle("on", rehOn); $("rhStart").textContent = rehOn ? "■ Stop and save" : "● Start recording"; $("rhLabel").disabled = rehOn;
+  if (rehOn && m.label) $("rhLabel").value = m.label; $("rhState").textContent = rehOn ? `Recording · ${m.label || ""}` : (m.saved ? `Saved: ${m.saved}` : "Rehearsal");
+  $("rhTotal").textContent = mm(m.total); $("rhTotal").classList.toggle("late", (m.total || 0) > (T.target_minutes || 16) * 60); $("rhSlide").textContent = mm(m.slide);
+  if (m.heard) $("rhHeard").textContent = "Heard: " + m.heard; }
+$("rhStart").addEventListener("click", () => { if (!bus) return; bus.postMessage({ type: "reh", action: rehOn ? "stop" : "start", label: $("rhLabel").value.trim() }); if (!rehOn) $("rhHeard").textContent = "Starting… (the presenter window opens the mic)"; });
+$("rhNext").addEventListener("click", (e) => { e.currentTarget.blur(); next(); });
+$("rhBack").addEventListener("click", (e) => { e.currentTarget.blur(); back(); });
+$("rhHide").addEventListener("click", () => { $("rehUI").hidden = true; });
+setInterval(() => { if (!$("rehUI").hidden && Date.now() - rehSeen > 4000) $("rhHeard").textContent = "Can't reach the presenter window: keep it open (it does the recording)."; }, 2000);
+
+// ---------------------------------------------------------------- keys, mouse and touch
+addEventListener("keydown", (e) => {
+  if (e.target.closest && e.target.closest("input, textarea")) return;
+  if (e.code === "KeyR") { $("rehUI").hidden = !$("rehUI").hidden; if (!$("rehUI").hidden && bus) bus.postMessage({ type: "reh", action: "hello" }); return; }
+  if (e.target.closest && e.target.closest("#rehUI button") && e.code === "Space") return;
+  if (["Space", "ArrowRight", "PageDown", "Enter"].includes(e.code)) { e.preventDefault(); next(); }
+  else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.code)) { e.preventDefault(); back(); }
+  else if (e.code === "KeyF") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
+  else if (e.code === "KeyH") $("hud").classList.toggle("off");
+});
+let lastTouch = 0, tx = 0;   // mouse backup: left click = next, right click / shift-click = back
+stage.addEventListener("touchstart", (e) => { tx = e.touches[0].clientX; }, { passive: true });
+stage.addEventListener("touchend", (e) => { lastTouch = Date.now(); const dx = e.changedTouches[0].clientX - tx; if (e.target.closest("#rehUI")) return; e.preventDefault(); dx < -40 ? next() : dx > 40 ? back() : next(); });
+stage.addEventListener("click", (e) => { if (!begun || e.button !== 0 || Date.now() - lastTouch < 700 || e.target.closest("#start, #rehUI, button, input, a, video[controls]")) return; e.shiftKey ? back() : next(); });
+stage.addEventListener("contextmenu", (e) => { if (!begun || e.target.closest("#rehUI")) return; e.preventDefault(); back(); });
+let idle; addEventListener("mousemove", () => { document.body.classList.remove("hidecursor"); clearTimeout(idle); idle = setTimeout(() => document.body.classList.add("hidecursor"), 2500); });
+
+// ---------------------------------------------------------------- hooks for tools/capture.mjs (frame review and thumbnails)
+window.__show = { ready: false, steps: STEPS.map((s) => s.name),
+  // put the show exactly at step i, progress p (0..1) of its entrance; no sound, no waiting
+  seek(i, p = 1) { begun = true; $("start").style.visibility = "hidden"; [finishing, reversing, pending].forEach((x) => x && x.kill && x.kill()); finishing = reversing = pending = null;
+    for (let k = tls.length - 1; k > i; k--) tls[k].pause().progress(0); for (let k = 0; k <= i; k++) tls[k].pause().progress(k < i ? 1 : 0); tls[i].progress(p); cur = i; warp(STEPS[i].act); chrome(); return STEPS[i].name; } };
+announce();
+</script>
+</body>
+</html>
