@@ -49,7 +49,7 @@ Libraries: three.js r186 (MIT) and GSAP 3.15 (free, standard GreenSock licence) 
 
 ## Licence
 
-MIT (see `LICENSE`). The vendored libraries and bundled library skills keep their own licences, noted there.
+MIT (see `LICENSE`). The vendored libraries and bundled library skills keep their own licences (see `NOTICE.md`).
 
 ## Privacy
 

@@ -19,7 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-Third-party code in show/lib keeps its own licence: three.js (MIT, see the header in each file) and GSAP
-(GreenSock standard no-charge licence, https://gsap.com/standard-license). The bundled Three.js and GSAP
-skills in .claude/skills are MIT (see threejs-LICENSE.txt and gsap-skills-LICENSE.txt).
